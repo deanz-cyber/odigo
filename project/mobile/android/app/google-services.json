@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "410674978310",
+    "project_id": "odigo-7",
+    "storage_bucket": "odigo-7.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:410674978310:android:157e3e13c3a66afc4ead87",
+        "android_client_info": {
+          "package_name": "place.run.odigo.mobile"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyA_9ZRK_84K9dYRF9YHonOqRZVApB2JHx4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
