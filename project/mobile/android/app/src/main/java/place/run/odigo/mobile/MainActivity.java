@@ -32,6 +32,15 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         updater = new AndroidUpdater(this);
+        OdigoMessagingService.createChannel(this);
+        com.google.firebase.messaging.FirebaseMessaging.getInstance().subscribeToTopic("odigo_android_beta")
+            .addOnFailureListener(e -> android.util.Log.w("OdigoPush", "Subscription failed", e));
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED &&
+            !getPreferences(MODE_PRIVATE).getBoolean("notification_permission_asked", false)) {
+            getPreferences(MODE_PRIVATE).edit().putBoolean("notification_permission_asked", true).apply();
+            requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 701);
+        }
         hideSystemBars();
     }
 
