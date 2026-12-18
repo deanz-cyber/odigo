@@ -8,9 +8,24 @@ import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
+    private AndroidUpdater updater;
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        if (updater != null) updater.start();
+    }
+
+    @Override
+    public void onPause() {
+        if (updater != null) updater.stop();
+        super.onPause();
+    }
+
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        updater = new AndroidUpdater(this);
         hideSystemBars();
     }
 
