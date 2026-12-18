@@ -16,8 +16,19 @@ android {
             ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        release {
+            if (System.getenv("ODIGO_ANDROID_KEYSTORE")) {
+                storeFile file(System.getenv("ODIGO_ANDROID_KEYSTORE"))
+                storePassword System.getenv("ODIGO_ANDROID_STORE_PASSWORD")
+                keyAlias System.getenv("ODIGO_ANDROID_KEY_ALIAS")
+                keyPassword System.getenv("ODIGO_ANDROID_KEY_PASSWORD")
+            }
+        }
+    }
     buildTypes {
         release {
+            if (System.getenv("ODIGO_ANDROID_KEYSTORE")) signingConfig signingConfigs.release
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
