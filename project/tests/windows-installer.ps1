@@ -33,6 +33,7 @@ if ((Test-Path $root) -or (Test-Path $log) -or (Test-Path $profileDir) -or (Get-
     throw 'Only use a clean disposable VM'
 }
 function Get-OdigoEntry {
+    if (!(Test-Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall')) { return }
     Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' |
         Where-Object { $_.DisplayName -like 'Odigo Desktop*' }
 }
@@ -44,7 +45,8 @@ function Install-Odigo {
     if ($entries.Count -ne 1) { throw "Expected one per-user uninstall entry, found $($entries.Count)" }
     $entry = $entries[0]
     $entry | Format-List DisplayName,InstallLocation,DisplayIcon,UninstallString
-    $script:root = $entry.InstallLocation.Trim('"')
+    $script:root = if ($entry.InstallLocation) { $entry.InstallLocation.Trim('"') }
+        else { Split-Path ($entry.UninstallString -replace '^"([^"]+)".*','$1') }
     if (!$root -or !$root.StartsWith("$env:LOCALAPPDATA\", [StringComparison]::OrdinalIgnoreCase)) { throw 'Unexpected installation location' }
     $files = @(Get-ChildItem -LiteralPath $root -File -Filter '*.exe' | Where-Object Name -like 'Odigo*.exe')
     if ($files.Count -ne 1) { throw 'Expected one Odigo executable' }
