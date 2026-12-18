@@ -209,7 +209,7 @@ function App({ account, updateAccount, signOut, restoreSession }: { account: Acc
         return () => { delete document.documentElement.dataset.odigoTheme; };
     }, [theme]);
     useEffect(() => {
-        request('version').then(setVersionInfo).catch(() => {});
+        request<Record<string, { version: string; channel: string; build: number }>>('version').then(setVersionInfo).catch(() => {});
     }, []);
     const editingGroup = contactGroups.find(group => group.id === editingGroupId);
     function editGroup(group?: ContactGroup) {
