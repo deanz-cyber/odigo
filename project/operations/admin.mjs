@@ -1,0 +1,252 @@
+import { readFileSync } from 'node:fs';
+
+const definitions = JSON.parse(readFileSync(new URL('./settings.json', import.meta.url), 'utf8'));
+export const defaults = Object.fromEntries(Object.entries(definitions).map(([key, setting]) => [key, setting.value]));
+const roles = ['member', 'operator', 'admin'];
+const pageSize = 50;
+
+export const operationsSchema = `
+    CREATE TABLE IF NOT EXISTS odigo_settings (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        values_json TEXT NOT NULL CHECK (json_valid(values_json)),
+        revision INTEGER NOT NULL
+    ) STRICT;
+    INSERT OR IGNORE INTO odigo_settings VALUES (1, '{}', 0);
+    CREATE TABLE IF NOT EXISTS odigo_admin_roles (
+        account_id TEXT PRIMARY KEY REFERENCES accounts ON DELETE CASCADE,
+        role TEXT NOT NULL CHECK (role IN ('operator','admin'))
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS odigo_admin_events (
+        id INTEGER PRIMARY KEY,
+        at INTEGER NOT NULL,
+        actor TEXT NOT NULL,
+        action TEXT NOT NULL,
+        target TEXT,
+        details TEXT NOT NULL CHECK (json_valid(details))
+    ) STRICT;
+`;
+
+export const endpointPolicies = {
+    'POST /api/login': ['authWindowSeconds', 'loginSourceLimit', 'loginAccountLimit'],
+    'POST /api/register': ['registration', 'passwordMinLength', 'registrationSourceLimit', 'registrationAccountLimit'],
+    'POST /api/logout': [],
+    'POST /api/session': ['sessionIdleMinutes'],
+    'POST /api/updates': ['pollSeconds', 'pollCheckMs', 'presenceWriteSeconds'],
+    'POST /api/sync': ['messagePageSize', 'demoProfiles'],
+    'POST /api/history': ['messagePageSize'],
+    'POST /api/read': [],
+    'POST /api/archive': [],
+    'POST /api/mobile/contacts': [],
+    'POST /api/mobile/groups': [],
+    'POST /api/presence': [],
+    'POST /api/mobile/presence': [],
+    'POST /api/radar': ['demoProfiles'],
+    'POST /api/messages': ['messageMaxLength', 'demoMessaging'],
+    'GET /api/backend-status': [],
+    'GET /api/site': ['siteName', 'headline', 'intro', 'registration'],
+    'GET /api/admin/session': [],
+    'GET /api/admin/overview': [],
+    'GET /api/admin/users': [],
+    'PATCH /api/admin/users': [],
+    'POST /api/admin/impersonate': [],
+    'GET /api/admin/settings': [],
+    'PUT /api/admin/settings': [],
+    'GET /api/admin/audit': [],
+};
+const memberSelect = `
+    SELECT a.id, a.email, p.name, a.created_at AS createdAt,
+    a.disabled, coalesce(r.role, 'member') AS role
+    FROM accounts a JOIN profiles p ON p.id = a.id
+    LEFT JOIN odigo_admin_roles r ON r.account_id = a.id
+`;
+
+function usable(key, value) {
+    if (!Object.hasOwn(definitions, key)) return false;
+    const definition = definitions[key];
+    switch (typeof definition.value) {
+        case 'boolean': return typeof value === 'boolean';
+        case 'number': return Number.isInteger(value) && value >= definition.min && value <= definition.max;
+        case 'string': return typeof value === 'string' && value.trim().length > 0 && value.length <= definition.maxLength;
+        default: return false;
+    }
+}
+
+export function openOperations(db, transaction, bumpPresence) {
+    const selectSettings = db.prepare('SELECT values_json, revision FROM odigo_settings WHERE id = 1');
+    const findRole = db.prepare(`SELECT coalesce(r.role, 'member') AS role FROM accounts a
+        LEFT JOIN odigo_admin_roles r ON r.account_id = a.id WHERE a.id = ? AND a.disabled = 0`);
+    const role = id => findRole.get(id)?.role;
+    const findMember = db.prepare(memberSelect + ' WHERE a.id = ?');
+    const record = db.prepare('INSERT INTO odigo_admin_events (at,actor,action,target,details) VALUES (?,?,?,?,?)');
+    const changeRole = db.prepare(`INSERT INTO odigo_admin_roles VALUES (?,?)
+        ON CONFLICT(account_id) DO UPDATE SET role = excluded.role`);
+    const deleteSessions = db.prepare('DELETE FROM sessions WHERE owner_id = ?');
+    const deleteRememberedLogins = db.prepare('DELETE FROM remembered_logins WHERE owner_id = ?');
+    const revokeSessions = id => {
+        deleteSessions.run(id);
+        deleteRememberedLogins.run(id);
+    };
+    let cached;
+    function settings() {
+        const current = selectSettings.get();
+        if (cached?.revision !== current.revision) {
+            const valid = Object.entries(JSON.parse(current.values_json)).filter(([key, value]) => usable(key, value));
+            cached = { revision: current.revision, values: { ...defaults, ...Object.fromEntries(valid) } };
+        }
+        return cached;
+    }
+
+    return {
+        settings,
+        role,
+        bootstrap(email) {
+            return transaction(() => {
+                if (db.prepare("SELECT 1 FROM odigo_admin_roles WHERE role='admin'").get()) return null;
+                const account = db.prepare('SELECT id FROM accounts WHERE email = ? AND disabled = 0').get(email);
+                if (!account) return null;
+                changeRole.run(account.id, 'admin');
+                revokeSessions(account.id);
+                record.run(Date.now(), 'console', 'admin.bootstrap', account.id, '{}');
+                return account.id;
+            });
+        },
+        updateSettings(actor, revision, changes) {
+            if (!Number.isSafeInteger(revision) || !changes || typeof changes !== 'object' || Array.isArray(changes)) {
+                return { status: 400 };
+            }
+            const entries = Object.entries(changes);
+            if (!entries.length || !entries.every(([key, value]) => usable(key, value))) return { status: 400 };
+            return transaction(() => {
+                if (role(actor) !== 'admin') return { status: 403 };
+                const current = settings();
+                if (current.revision !== revision) return { status: 409 };
+                const changed = Object.fromEntries(entries.filter(([key, value]) => current.values[key] !== value));
+                if (!Object.keys(changed).length) return { status: 200, data: current };
+                db.prepare('UPDATE odigo_settings SET values_json = ?, revision = revision + 1 WHERE id = 1')
+                    .run(JSON.stringify({ ...current.values, ...changed }));
+                const before = Object.fromEntries(Object.keys(changed).map(key => [key, current.values[key]]));
+                record.run(Date.now(), actor, 'settings.update', null, JSON.stringify({ before, after: changed }));
+                return { status: 200, data: settings() };
+            });
+        },
+        overview() {
+            return db.prepare(`SELECT
+                (SELECT count(*) FROM accounts) AS accounts,
+                (SELECT count(*) FROM accounts WHERE disabled=1) AS disabled,
+                (SELECT count(DISTINCT owner_id) FROM sessions WHERE last_used >= ?) AS activeAccounts,
+                (SELECT count(*) FROM messages) AS messages,
+                (SELECT count(*) FROM mobile_contacts) AS contacts`)
+                .get(Date.now() - settings().values.sessionIdleMinutes * 60_000);
+        },
+        users(search, after) {
+            const rows = db.prepare(`${memberSelect}
+                WHERE a.id > ? AND (instr(lower(a.email), lower(?)) > 0 OR instr(lower(p.name), lower(?)) > 0)
+                ORDER BY a.id LIMIT ?`).all(after, search, search, pageSize + 1);
+            return { users: rows.slice(0, pageSize), next: rows.length > pageSize ? rows[pageSize - 1].id : null };
+        },
+        userDetails(id) {
+            const user = findMember.get(id);
+            return user ? { status: 200, data: user } : { status: 404 };
+        },
+        impersonate(actor, id, createSession) {
+            if (typeof id !== 'string' || !id || id.length > 36) return { status: 400 };
+            return transaction(() => {
+                if (role(actor) !== 'admin') return { status: 403 };
+                const user = findMember.get(id);
+                if (!user) return { status: 404 };
+                if (user.disabled) return { status: 409, data: { error: 'This account is suspended.' } };
+                const token = createSession(id);
+                record.run(Date.now(), actor, 'user.impersonate', id, '{}');
+                return { status: 200, data: { token } };
+            });
+        },
+        updateUser(actor, { id, disabled, role: nextRole, revoke }) {
+            if (typeof id !== 'string' || id === actor
+                || (disabled !== undefined && typeof disabled !== 'boolean')
+                || (nextRole !== undefined && !roles.includes(nextRole))
+                || (revoke !== undefined && revoke !== true)
+                || (disabled === undefined && nextRole === undefined && !revoke)) return { status: 400 };
+            return transaction(() => {
+                const actorRole = role(actor);
+                const target = findMember.get(id);
+                if (!target) return { status: 404 };
+                if (actorRole !== 'admin' && (actorRole !== 'operator' || target.role !== 'member' || nextRole !== undefined)) {
+                    return { status: 403 };
+                }
+                if (target.role === 'admin') {
+                    const other = db.prepare(`SELECT 1 FROM odigo_admin_roles r JOIN accounts a ON a.id=r.account_id
+                        WHERE r.role='admin' AND a.disabled=0 AND a.id<>?`).get(id);
+                    if (!other && (disabled === true || (nextRole !== undefined && nextRole !== 'admin'))) return { status: 409 };
+                }
+                if (disabled !== undefined) db.prepare('UPDATE accounts SET disabled=? WHERE id=?').run(Number(disabled), id);
+                if (nextRole === 'member') db.prepare('DELETE FROM odigo_admin_roles WHERE account_id=?').run(id);
+                else if (nextRole) changeRole.run(id, nextRole);
+                if (revoke || disabled === true || (nextRole && nextRole !== target.role)) {
+                    revokeSessions(id);
+                    bumpPresence.run(id, Date.now() - settings().values.sessionIdleMinutes * 60_000);
+                }
+                const after = findMember.get(id);
+                record.run(Date.now(), actor, 'user.update', id, JSON.stringify({
+                    before: { disabled: Boolean(target.disabled), role: target.role },
+                    after: { disabled: Boolean(after.disabled), role: after.role },
+                    revoke: Boolean(revoke),
+                }));
+                return { status: 200, data: after };
+            });
+        },
+        audit(before) {
+            const rows = db.prepare('SELECT * FROM odigo_admin_events WHERE id < ? ORDER BY id DESC LIMIT ?')
+                .all(before, pageSize + 1);
+            return {
+                events: rows.slice(0, pageSize).map(row => ({ ...row, details: JSON.parse(row.details) })),
+                next: rows.length > pageSize ? rows[pageSize - 1].id : null,
+            };
+        },
+    };
+}
+
+export async function serveAdmin({ request, response, url, operations, actor, send, jsonBody, createImpersonationSession }) {
+    const role = operations.role(actor);
+    if (!role || role === 'member') return send(response, 403, { error: 'Administrator access required.' });
+    const key = request.method + ' ' + url.pathname;
+    const adminOnly = new Set(['GET /api/admin/settings', 'PUT /api/admin/settings', 'GET /api/admin/audit',
+        'POST /api/admin/impersonate']);
+    if (adminOnly.has(key) && role !== 'admin') return send(response, 403, { error: 'Administrator access required.' });
+    let result;
+    switch (key) {
+        case 'GET /api/admin/session': return send(response, 200, { id: actor, role });
+        case 'GET /api/admin/overview':
+            return send(response, 200, { ...operations.overview(), endpoints: endpointPolicies });
+        case 'GET /api/admin/users':
+            if (url.searchParams.has('id')) {
+                result = operations.userDetails(url.searchParams.get('id'));
+                break;
+            }
+            return send(response, 200, operations.users(url.searchParams.get('q')?.slice(0, 254) ?? '',
+                url.searchParams.get('after')?.slice(0, 36) ?? ''));
+        case 'POST /api/admin/impersonate': {
+            const body = await jsonBody(request);
+            result = operations.impersonate(actor, body?.id, createImpersonationSession);
+            break;
+        }
+        case 'PATCH /api/admin/users':
+            result = operations.updateUser(actor, await jsonBody(request));
+            break;
+        case 'GET /api/admin/settings':
+            return send(response, 200, { ...operations.settings(), definitions });
+        case 'PUT /api/admin/settings': {
+            const { revision, changes } = await jsonBody(request);
+            result = operations.updateSettings(actor, revision, changes);
+            break;
+        }
+        case 'GET /api/admin/audit': {
+            const before = Number(url.searchParams.get('before') ?? Number.MAX_SAFE_INTEGER);
+            if (!Number.isSafeInteger(before) || before < 1) return send(response, 400, { error: 'Invalid cursor.' });
+            return send(response, 200, operations.audit(before));
+        }
+        default: return send(response, 404, { error: 'Unknown admin route.' });
+    }
+    const errors = { 400: 'Invalid request or setting value.', 403: 'Insufficient permissions.',
+        404: 'User not found.', 409: 'Conflict. Refresh the panel and check the current state.' };
+    return send(response, result.status, result.data ?? { error: errors[result.status] });
+}

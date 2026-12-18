@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#08192a">
+    <title>Odigo Administration</title>
+    <link rel="icon" href="/mobile/icon-192.png">
+    <link rel="stylesheet" href="/operations/site.css">
+    <script type="module" src="/operations/panel.js?v=admin-reauth-1"></script>
+</head>
+<body>
+    <header class="topbar">
+        <a class="brand" href="/" aria-label="Odigo home"><img src="/mobile/wordmark.png" alt="Odigo"></a>
+        <a class="top-link" href="/">Home</a>
+        <button id="logout" type="button" hidden>Sign out</button>
+    </header>
+    <main class="admin">
+        <h1>Administration</h1>
+        <p id="status" role="status" aria-live="polite" hidden></p>
+        <form id="login" class="panel login">
+            <h2>Sign in</h2>
+            <label>Email <input name="email" type="email" autocomplete="username" required></label>
+            <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+            <button class="primary">Sign in</button>
+        </form>
+        <div id="dashboard" hidden>
+            <nav id="navigation" aria-label="Administration">
+                <button type="button" data-view="overview">Overview</button>
+                <button type="button" data-view="users">Accounts</button>
+                <button type="button" data-view="settings" data-admin>Settings</button>
+                <button type="button" data-view="api">API</button>
+                <button type="button" data-view="audit" data-admin>Audit log</button>
+            </nav>
+            <section id="content" class="panel" aria-label="Selected view"></section>
+        </div>
+    </main>
+</body>
+</html>

@@ -1,0 +1,255 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { assetUrl, errorText, messageBody, type History, type Message, type Person, type Request } from './model';
+import { Avatar, Icon, Modal, PersonRow } from './visuals';
+
+const modes = [['Message', 'mail'], ['Link', 'link'], ['Chat', 'chat'], ['File', 'file']] as const;
+type Mode = typeof modes[number][0];
+
+function webLink(value: string) {
+    try {
+        const url = new URL(value);
+        return ['https:', 'http:'].includes(url.protocol) && !url.username && !url.password ? url.href : '';
+    } catch { return ''; }
+}
+
+export function Communication({ initial, people, api, close, refresh }: { initial?: Person; people: Person[];
+    api: Request; close: () => void; refresh: () => void }) {
+    const [recipients, setRecipients] = useState<Person[]>(initial ? [initial] : []);
+    const [adding, setAdding] = useState(false);
+    const [mode, setMode] = useState<Mode>('Message');
+    const [text, setText] = useState('');
+    const [url, setUrl] = useState('');
+    const [note, setNote] = useState('');
+    const [busy, setBusy] = useState(false);
+    const attempts = useRef(new Map<string, string>());
+
+    async function send(event: FormEvent) {
+        event.preventDefault();
+        if (busy || !recipients.length || mode === 'Chat' || mode === 'File') return;
+        const link = mode === 'Link' ? webLink(url) : '';
+        if (mode === 'Link' && !link) { setNote('Enter a valid HTTP or HTTPS link.'); return; }
+        const body = [link, text.trim()].filter(Boolean).join('\n');
+        if (!body || body.length > 1000) { setNote('Enter a message of up to 1,000 characters.'); return; }
+        setNote('');
+        setBusy(true);
+        try {
+            for (const person of recipients) {
+                const key = JSON.stringify([person.id, body]);
+                const id = attempts.current.get(key) ?? crypto.randomUUID();
+                attempts.current.set(key, id);
+                await api('messages', { to: person.id, text: body, requestId: id });
+                setRecipients(current => current.filter(row => row.id !== person.id));
+            }
+            close();
+        } catch (error) {
+            setNote(errorText(error));
+        } finally {
+            setBusy(false);
+            refresh();
+        }
+    }
+
+    return <Modal title="Communication Center" className="communication" close={() => { if (!busy) close(); }}
+        header={<header className="topbar">
+            <img className="brand" src={import.meta.env.BASE_URL + 'wordmark.png'} alt="Odigo" />
+            <div className="header-actions">
+                <button className="icon-button" type="button" aria-label="Return to messages" disabled={busy} onClick={close}>
+                    <Icon name="mail" />
+                </button>
+                <button className="icon-button" type="button" aria-label="Choose recipients" disabled={busy}
+                    onClick={() => setAdding(!adding)}><Icon name="contact" /></button>
+            </div>
+        </header>}>
+        <form onSubmit={send} className="compose">
+            <div className="recipient-line">
+                <span>To</span>
+                <div className="recipients">
+                    {recipients.map(person => <button key={person.id} type="button" disabled={busy}
+                        aria-label={`Remove ${person.name}`}
+                        onClick={() => setRecipients(rows => rows.filter(row => row.id !== person.id))}>
+                        {person.name} ×
+                    </button>)}
+                    {!recipients.length && <span className="hint">Choose recipients</span>}
+                </div>
+                <button className="icon-button" type="button" aria-expanded={adding} aria-label="Add recipients"
+                    disabled={busy} onClick={() => setAdding(!adding)}><Icon name="add" /></button>
+            </div>
+            {adding && <div className="recipient-choices">
+                {people.filter(person => !recipients.some(row => row.id === person.id)).map(person =>
+                    <PersonRow key={person.id} person={person} open={() => {
+                        setRecipients([...recipients, person]); setAdding(false);
+                    }} />)}
+                {!people.some(person => !recipients.some(row => row.id === person.id)) && <p>No other recipients available.</p>}
+            </div>}
+            <div className="compose-tabs" aria-label="Communication modes">
+                {modes.map(([key, symbol]) => <button key={key} type="button" aria-pressed={mode === key} disabled={busy}
+                    onClick={() => { setMode(key); setNote(''); }}><Icon name={symbol} />{key}</button>)}
+            </div>
+            <div className="compose-editor">
+                {mode === 'Link' && <label>URL<input type="url" value={url} onChange={event => setUrl(event.target.value)}
+                    required disabled={busy} placeholder="https://" /></label>}
+                {mode === 'Chat' && <>
+                    <label>Send<select disabled><option>Chat Invitation</option></select></label>
+                    <label>Room name<input placeholder="My Room" disabled /></label>
+                </>}
+                {mode === 'File' && <label>File<input type="file" disabled /></label>}
+                {(mode === 'Chat' || mode === 'File') && <p className="compose-note">
+                    {mode === 'Chat' ? 'Chat invitations require a chat-room service.' : 'File sharing requires an upload service.'}
+                </p>}
+                {mode === 'Message' && <div className="format-bar" aria-label="Message formatting">
+                    <select aria-label="Font" disabled><option>Arial</option></select>
+                    <select aria-label="Size" disabled><option>12</option></select>
+                    <button type="button" disabled aria-label="Bold"><b>B</b></button>
+                    <button type="button" disabled aria-label="Italic"><i>I</i></button>
+                    <button type="button" disabled aria-label="Text color">A</button>
+                </div>}
+                <label>{mode !== 'Message' && 'Message (optional)'}
+                    <textarea aria-label="Message" maxLength={1000} value={text} onChange={event => setText(event.target.value)}
+                        placeholder={mode === 'Message' ? 'Write a message…' : ''} disabled={busy || mode === 'Chat' || mode === 'File'} />
+                </label>
+            </div>
+            {note && <p role="alert">{note}</p>}
+            <div className="dialog-actions">
+                <button type="button" className="metal-button" onClick={close} disabled={busy}>Cancel</button>
+                <button type="submit" className="metal-button send-button" disabled={busy || !recipients.length || mode === 'Chat' || mode === 'File'}>
+                    <Icon name={mode === 'Link' ? 'link' : 'send'} />{mode === 'Message' ? 'Send' : mode === 'Link' ? 'Send Link' : mode === 'Chat' ? 'Send Invite' : 'Send File'}
+                </button>
+            </div>
+        </form>
+    </Modal>;
+}
+
+const emoticons = [
+    [':)', 'smiling.png', 'Smile'], [';)', 'winking.png', 'Wink'], ['<3', 'heart.png', 'Heart'],
+] as const;
+
+function messageLine(line: string) {
+    const link = webLink(line);
+    if (link) return <a href={link} target="_blank" rel="noopener noreferrer">{line}</a>;
+    return line.split(/(\s+)/).map((token, index) => {
+        const icon = emoticons.find(([key]) => key === token);
+        return icon ? <img key={index} className="message-emoticon" src={assetUrl('emoticons/' + icon[1])} alt={token} /> : token;
+    });
+}
+function mergeMessages(previous: Message[], next: Message[]) {
+    return [...new Map([...previous, ...next].map(message => [message.id, message])).values()].sort((a, b) => a.id - b.id);
+}
+export function Conversation({ peer, owner, latest, api, close, compose, refresh, discover, details }: { peer: Person; owner: string;
+    latest: number; api: Request; close: () => void; compose: () => void; refresh: () => void; discover: () => void; details: () => void }) {
+    const [messages, setMessages] = useState<Message[]>([]);
+    const [before, setBefore] = useState<number | null>(null);
+    const [ready, setReady] = useState(false);
+    const [error, setError] = useState('');
+    const [loading, setLoading] = useState(false);
+    const [draft, setDraft] = useState('');
+    const [sending, setSending] = useState(false);
+    const [sendError, setSendError] = useState('');
+    const sendAttempt = useRef<{ text: string; id: string } | null>(null);
+    const field = useRef<HTMLTextAreaElement>(null);
+    const list = useRef<HTMLDivElement>(null);
+    const newest = messages.at(-1)?.id;
+    const readThrough = useRef(0);
+
+    useEffect(() => {
+        const controller = new AbortController();
+        api<History>('history', { peer: peer.id }, controller.signal).then(page => {
+            setMessages(rows => mergeMessages(rows, page.messages));
+            if (!ready) setBefore(page.historyBefore);
+            setReady(true);
+            setError('');
+        }, err => { if (!controller.signal.aborted) setError(errorText(err)); });
+        return () => controller.abort();
+        // New activity refreshes the newest page. Older pages stay merged.
+    }, [api, peer.id, latest]);
+
+    useEffect(() => { if (list.current) list.current.scrollTop = list.current.scrollHeight; }, [newest]);
+    const inbound = messages.findLast(message => message.from === peer.id)?.id ?? 0;
+    useEffect(() => {
+        let active = true;
+        function mark() {
+            if (document.hidden || inbound <= readThrough.current) return;
+            api('read', { peer: peer.id, through: inbound }).then(() => {
+                if (!active) return;
+                readThrough.current = Math.max(inbound, readThrough.current);
+                refresh();
+            }).catch(() => {});
+        }
+        mark();
+        document.addEventListener('visibilitychange', mark);
+        return () => { active = false; document.removeEventListener('visibilitychange', mark); };
+    }, [api, inbound, peer.id, refresh]);
+
+    async function older() {
+        if (!before || loading) return;
+        setLoading(true);
+        try {
+            const page = await api<History>('history', { before, peer: peer.id });
+            setMessages(rows => mergeMessages(rows, page.messages));
+            setBefore(page.historyBefore);
+        } catch (err) { setError(errorText(err)); }
+        finally { setLoading(false); }
+    }
+    async function sendDirect(event: FormEvent) {
+        event.preventDefault();
+        const text = draft.trim();
+        if (!text || sending) return;
+        const id = sendAttempt.current?.text === text ? sendAttempt.current.id : crypto.randomUUID();
+        sendAttempt.current = { text, id };
+        setSending(true); setSendError('');
+        try {
+            await api('messages', { to: peer.id, text, requestId: id });
+            setDraft('');
+            sendAttempt.current = null;
+            refresh();
+        } catch (err) { setSendError(errorText(err)); }
+        finally { setSending(false); }
+    }
+    function insertToken(token: string) {
+        const input = field.current;
+        if (!input) return;
+        const { selectionStart, selectionEnd } = input;
+        const prefix = selectionStart > 0 && /\S$/.test(draft.slice(0, selectionStart)) ? ' ' : '';
+        const insertion = prefix + token + ' ';
+        const next = draft.slice(0, selectionStart) + insertion + draft.slice(selectionEnd);
+        if (next.length > 1000) return;
+        setDraft(next);
+        input.focus();
+        requestAnimationFrame(() => input.setSelectionRange(selectionStart + insertion.length, selectionStart + insertion.length));
+    }
+    return <Modal title={peer.name} close={close}
+        titleIcon={<span className="chat-title-avatar"><Avatar person={peer} size={30} /></span>}>
+        <div className="dialog-body">
+            <div className="message-history" ref={list}>
+                {before && <button className="metal-button" disabled={loading} onClick={older}>Earlier messages</button>}
+                {ready && messages.length === 0 && <p>No messages yet.</p>}
+                {messages.map(message => <div key={message.id} className={`bubble ${message.from === owner ? 'outgoing' : ''}`}>
+                    {messageBody(message).split('\n').map((line, i) => <div key={i}>{messageLine(line || ' ')}</div>)}
+                    <time dateTime={message.at}>{new Intl.DateTimeFormat('en', { hour: '2-digit', minute: '2-digit' }).format(new Date(message.at))}</time>
+                </div>)}
+            </div>
+            {error && <p role="alert">{error}</p>}
+            <form className="direct-message" onSubmit={sendDirect}>
+                <div className="direct-actions">
+                    <button type="button" className="metal-button" onClick={discover}>‹ Discover</button>
+                    <button type="button" className="metal-button" onClick={details}>Details</button>
+                    {emoticons.map(([token, filename, title]) =>
+                        <button className="metal-button" key={token} type="button" disabled={sending}
+                            aria-label={title} onClick={() => insertToken(token)}>
+                            <img className="message-emoticon" src={assetUrl('emoticons/' + filename)} alt="" />
+                        </button>)}
+                    <button className="metal-button" type="button" disabled={sending} onClick={compose}>
+                        <Icon name="mail" size={16} /> Communication Center
+                    </button>
+                </div>
+                <div className="direct-input">
+                    <textarea aria-label="Type a message" ref={field} maxLength={1000} rows={2}
+                        value={draft} onChange={event => setDraft(event.target.value)} disabled={sending} />
+                    <button className="metal-button" aria-label="Send message" disabled={sending || !draft.trim()}>
+                        <Icon name="send" />
+                    </button>
+                </div>
+                {sendError && <p role="alert">{sendError}</p>}
+            </form>
+        </div>
+    </Modal>;
+}

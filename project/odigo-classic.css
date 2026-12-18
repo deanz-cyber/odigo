@@ -1,0 +1,1070 @@
+html #classic-tabs {
+  display: none;
+}
+
+#classic-menu-back,
+#classic-caption-icon {
+  display: none;
+}
+
+html[data-theme="odigo-classic"] {
+  display: grid;
+  width: 100%;
+  min-height: 100dvh;
+  place-items: center;
+  overflow: hidden;
+  color-scheme: light;
+  color: #e4edf5;
+  background: #192b40;
+  --classic-available-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  font-size: max(1px, min(16px, 8.5106vw, var(--classic-available-height) / 23.875));
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  font-family: Tahoma, Arial, sans-serif;
+}
+
+html[data-theme="odigo-classic"]:has(#filter-panel:not([hidden])) {
+  font-size: max(1px, min(16px, 4.1026vw, var(--classic-available-height) / 23.875));
+}
+
+html[data-theme="odigo-classic"] body {
+  position: relative;
+  width: 11.75rem;
+  height: 23.875rem;
+  min-height: 0;
+  margin: 0;
+  overflow: hidden;
+  background: url("/odigo-classic/MainBkg.png") no-repeat 0 1.25rem / 11.75rem 22.625rem;
+  color: #e4edf5;
+  font: 0.6875rem Tahoma, Arial, sans-serif;
+}
+
+html[data-theme="odigo-classic"]:has(#filter-panel:not([hidden])) body {
+  left: 6.3125rem;
+}
+
+html[data-theme="odigo-classic"] body::before {
+  position: absolute;
+  z-index: 20;
+  inset: 0 0 auto;
+  height: 1.25rem;
+  padding: 0 0 0 1.875rem;
+  content: "Odigo";
+  color: #d7e2eb;
+  background: url("/odigo-classic/MainCaption.png") no-repeat 0 0 / 11.75rem 1.25rem;
+  font-size: 0.875rem;
+  font-weight: 700;
+  line-height: 1.25rem;
+}
+
+html[data-theme="odigo-classic"] #classic-menu-back {
+  position: absolute;
+  z-index: 1;
+  top: 1.5625rem;
+  /* MenuBack is full-width: its outer columns align with MainBkg.
+     MENUBAR_XY=(20,25) is not a safe offset for the entire bitmap. */
+  left: 0;
+  display: block;
+  width: 11.75rem;
+  height: 1.375rem;
+  pointer-events: none;
+  background: url("/odigo-classic/MenuBack.png") no-repeat 0 0 / 100% 100%;
+}
+
+html[data-theme="odigo-classic"] #classic-caption-icon {
+  position: absolute;
+  z-index: 21;
+  top: 0.3125rem;
+  left: 0.6875rem;
+  display: block;
+  width: 1rem;
+  height: 1rem;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+html[data-theme="odigo-classic"] main {
+  position: absolute;
+  inset: 1.25rem auto auto 0;
+  width: 11.75rem;
+  height: 22.625rem;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+}
+
+html[data-theme="odigo-classic"] #status {
+  position: absolute;
+  z-index: 2;
+  top: 22.9375rem;
+  left: 2rem;
+  display: block;
+  width: 7.8125rem;
+  height: 0.6875rem;
+  overflow: hidden;
+  padding: 0 0.25rem;
+  color: #fff;
+  background: url("/odigo-classic/MainStatusBar.png") no-repeat 0 0 / 7.8125rem 0.6875rem;
+  font: 0.5rem/0.6875rem Tahoma, Arial, sans-serif;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  clip: auto;
+  clip-path: none;
+}
+
+html[data-theme="odigo-classic"] #workspace {
+  position: absolute;
+  inset: 0;
+  display: block;
+}
+
+html[data-theme="odigo-classic"] .credential-notice {
+  position: absolute;
+  z-index: 4;
+  top: 0.25rem;
+  left: 0.25rem;
+  width: 11.1875rem;
+  padding: 0.25rem;
+  color: #fff0bd;
+  background: #594d30;
+  font-size: 0.5625rem;
+}
+
+html[data-theme="odigo-classic"] #classic-tabs {
+  position: absolute;
+  z-index: 3;
+  top: 1.25rem;
+  left: 0.25rem;
+  display: flex;
+  width: 11.1875rem;
+  height: 1.25rem;
+  padding-left: 0.875rem;
+  background: url("/odigo-classic/MainTabsBtnsBack.png") no-repeat 0 0 / 100% 100%;
+}
+
+html[data-theme="odigo-classic"] #classic-tabs .classic-tab {
+  width: 1.875rem;
+  min-width: 1.875rem;
+  height: 1.25rem;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background-color: transparent;
+  background-repeat: no-repeat;
+  background-position: 0 0;
+  background-size: 500% 100%;
+  cursor: pointer;
+}
+
+html[data-theme="odigo-classic"] #classic-tabs [data-classic-tab="graph"] {
+  background-image: url("/odigo-classic/GraphTabButton.png");
+}
+
+html[data-theme="odigo-classic"] #classic-tabs [data-classic-tab="search"] {
+  background-image: url("/odigo-classic/SearchTabButton.png");
+}
+
+html[data-theme="odigo-classic"] #classic-tabs [data-classic-tab="radar"] {
+  background-image: url("/odigo-classic/RadarTabButton.png");
+}
+
+html[data-theme="odigo-classic"] #classic-tabs [data-classic-tab="content"] {
+  background-image: url("/odigo-classic/ContentTabButton.png");
+}
+
+html[data-theme="odigo-classic"] #classic-tabs [data-classic-tab="friends"] {
+  background-image: url("/odigo-classic/FriendsTabButton.png");
+}
+
+html[data-theme="odigo-classic"] #classic-tabs .classic-tab:hover {
+  background-position: 50% 0;
+}
+
+html[data-theme="odigo-classic"] #classic-tabs .classic-tab[aria-current="page"],
+html[data-theme="odigo-classic"] #classic-tabs .classic-tab:focus-visible {
+  background-position: 100% 0;
+}
+
+html[data-theme="odigo-classic"] #classic-tabs .classic-tab:active {
+  background-position: 25% 0;
+}
+
+html[data-theme="odigo-classic"] #classic-tabs .classic-tab:disabled {
+  /* MODERN: frame 3 is empty; show frame 0 without enabling the tab. */
+  background-position: 0 0;
+  opacity: 1;
+  cursor: default;
+}
+
+html[data-theme="odigo-classic"] #mobile-nav {
+  display: none !important;
+}
+
+html[data-theme="odigo-classic"] #classic-conversations[hidden] {
+  display: none !important;
+}
+
+html[data-theme="odigo-classic"] #classic-conversations:not([hidden]) {
+  /* MODERN: conversation shortcut, separate from the unread indicator. */
+  position: absolute;
+  z-index: 4;
+  top: 19.5625rem;
+  left: 10rem;
+  display: grid;
+  width: 1.75rem;
+  height: 1.5rem;
+  min-height: 0;
+  place-items: center;
+  padding: 0;
+  border: 1px solid #253b55;
+  border-radius: 0;
+  color: #e4edf5;
+  background: #476789;
+}
+
+html[data-theme="odigo-classic"] #classic-conversations .ui-icon {
+  display: block;
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+html[data-theme="odigo-classic"] .radar-readout {
+  display: none;
+}
+
+html[data-theme="odigo-classic"] .discovery,
+html[data-theme="odigo-classic"] .chat {
+  position: absolute;
+  top: 1.25rem;
+  left: 0.25rem;
+  width: 11.1875rem;
+  height: 14.5rem;
+  overflow: hidden;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+html[data-theme="odigo-classic"] .discovery {
+  overflow: visible;
+}
+
+html[data-theme="odigo-classic"] .discovery .heading {
+  display: block;
+  height: 0;
+}
+
+html[data-theme="odigo-classic"] .finder-title-row {
+  display: none;
+}
+
+html[data-theme="odigo-classic"] .finder-toolbar {
+  position: absolute;
+  z-index: 2;
+  top: 14.6875rem;
+  left: 0;
+  display: block;
+  width: 11.1875rem;
+  height: 5.625rem;
+  min-height: 0;
+  margin: 0;
+  background: url("/odigo-classic/MainAdsBack.png") no-repeat 1.875rem 0 / 7.5rem 5.625rem;
+}
+
+html[data-theme="odigo-classic"] .finder-session {
+  position: absolute;
+  inset: 0 auto auto 0;
+  display: block;
+  width: 11.1875rem;
+  min-width: 0;
+}
+
+/* MODERN: the category selector artwork belongs to Search. Keep the
+   working category and status controls in the ad recess instead. */
+html[data-theme="odigo-classic"] #topic-summary,
+html[data-theme="odigo-classic"] #quick-status {
+  min-height: 0;
+  height: 1.125rem;
+  border: 1px solid #31445c;
+  border-top-color: #70859b;
+  border-left-color: #70859b;
+  border-radius: 0;
+  color: #e7eef7;
+  background-color: #364c65;
+  font: 0.625rem Tahoma, Arial, sans-serif;
+}
+
+html[data-theme="odigo-classic"] #topic-summary {
+  position: absolute;
+  top: 0.375rem;
+  left: 2.25rem;
+  width: 6.75rem;
+  max-width: none;
+  min-width: 0;
+  overflow: hidden;
+  padding: 0 0.25rem 0 0.375rem;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+html[data-theme="odigo-classic"] #topic-summary:hover {
+  background-color: #476789;
+}
+
+html[data-theme="odigo-classic"] #topic-summary:active,
+html[data-theme="odigo-classic"] #topic-summary[aria-expanded="true"] {
+  background: #4b6c8e;
+}
+
+html[data-theme="odigo-classic"] .quick-status {
+  position: absolute;
+  top: 2.125rem;
+  left: 2.25rem;
+  display: block;
+  width: 6.75rem;
+}
+
+html[data-theme="odigo-classic"] #quick-status {
+  width: 100%;
+  padding: 0 0.375rem;
+}
+
+html[data-theme="odigo-classic"] .finder-tools {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+  width: 11.1875rem;
+  height: 5.625rem;
+  pointer-events: none;
+}
+
+html[data-theme="odigo-classic"] .finder-tools button {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  color: #e4edf5;
+  pointer-events: auto;
+}
+
+html[data-theme="odigo-classic"] #profile-button {
+  position: absolute;
+  top: 3.625rem;
+  left: -0.0625rem;
+  width: 1.8125rem;
+  height: 2.5625rem;
+  background: url("/odigo-classic/OptionsButton.png") no-repeat 0 0 / 300% 100%;
+}
+
+html[data-theme="odigo-classic"] #profile-button:hover {
+  background-position: 100% 0;
+}
+
+html[data-theme="odigo-classic"] #profile-button:active {
+  background-position: 50% 0;
+}
+
+html[data-theme="odigo-classic"] #profile-button:disabled {
+  background-position: 0 0;
+  opacity: 1;
+}
+
+html[data-theme="odigo-classic"] #profile-button .ui-icon,
+html[data-theme="odigo-classic"] #sound .sound-icon {
+  display: none;
+}
+
+html[data-theme="odigo-classic"] #sound {
+  position: absolute;
+  top: 3.9375rem;
+  left: 3.375rem;
+  width: 6rem;
+  height: 1.25rem;
+  margin: 0;
+  border: 1px solid #253b55;
+  color: #e4edf5;
+  background: #476789;
+  font: 0.5rem Tahoma, Arial, sans-serif;
+}
+
+html[data-theme="odigo-classic"] #sound:hover {
+  background: #5b7da0;
+}
+
+html[data-theme="odigo-classic"] #desktop-inbox:not([hidden]) {
+  position: absolute;
+  top: 2.125rem;
+  left: 0;
+  display: block;
+  width: 1.75rem;
+  height: 1.5rem;
+  background: url("/odigo-classic/IncomingMsgBtn.png") no-repeat 0 0 / 300% 100%;
+}
+
+html[data-theme="odigo-classic"] #desktop-inbox:hover {
+  background-position: 100% 0;
+}
+
+html[data-theme="odigo-classic"] #desktop-inbox:active {
+  background-position: 50% 0;
+}
+
+html[data-theme="odigo-classic"] #desktop-inbox:disabled {
+  background-position: 0 0;
+  opacity: 1;
+}
+
+html[data-theme="odigo-classic"] #desktop-inbox .incoming-envelope {
+  display: none;
+}
+
+html[data-theme="odigo-classic"] .radar-layout,
+html[data-theme="odigo-classic"] #radar-search {
+  position: static;
+  display: block;
+  margin: 0;
+}
+
+html[data-theme="odigo-classic"] .radar-main {
+  position: absolute;
+  top: 1.25rem;
+  left: 0;
+  width: 11.1875rem;
+  height: 13.25rem;
+  min-width: 0;
+  text-align: left;
+}
+
+html[data-theme="odigo-classic"] #radar {
+  position: absolute;
+  inset: 0;
+  width: 11.1875rem;
+  height: 13.25rem;
+  overflow: hidden;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  isolation: isolate;
+  background: url("/odigo-classic/TabBack.png") no-repeat 0 0;
+}
+
+html[data-theme="odigo-classic"] #radar .center {
+  display: none;
+}
+
+html[data-theme="odigo-classic"] #radar .sweep {
+  position: absolute;
+  /* Odigo.exe.c:183778 paints partners before calling FUN_0047f9d1 (Pie). */
+  z-index: 2;
+  pointer-events: none;
+  top: 2.0625rem;
+  left: 0.875rem;
+  width: 9.375rem;
+  height: 9.375rem;
+  border-radius: 50%;
+  opacity: 0;
+  background: #1f6dfa url("/odigo-classic/beamPattern.png") repeat;
+  /* GDI's 50°–90° from +X maps to CSS's 0°–40° from north. */
+  mask: conic-gradient(#000 0deg 40deg, transparent 40deg 360deg);
+  transform-origin: center;
+  transform: rotate(0deg);
+}
+
+html[data-theme="odigo-classic"] #radar.scanning .sweep {
+  opacity: 0.45;
+  animation: odigo-radar-sweep 5760ms steps(72, end) infinite;
+}
+
+@keyframes odigo-radar-sweep {
+  to {
+    transform: rotate(-360deg);
+  }
+}
+
+html[data-theme="odigo-classic"] #radar .dot {
+  z-index: 1;
+  transform: none;
+  display: flex;
+  width: 1.875rem;
+  height: 2.25rem;
+  min-height: 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  color: #fafafa;
+  background: transparent;
+  font: 0.75rem/0.6875rem Arial, sans-serif;
+  text-align: center;
+  white-space: nowrap;
+}
+
+/* MODERN focus/selection: no verified equivalent partner highlight. */
+html[data-theme="odigo-classic"] #radar .dot:is([aria-pressed="true"], :focus-visible) {
+  outline: 1px solid #e8f1fb;
+  outline-offset: -1px;
+}
+
+html[data-theme="odigo-classic"] #radar .dot > span:last-child {
+  display: block;
+  width: 1.875rem;
+  height: 0.6875rem;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: clip;
+}
+
+html[data-theme="odigo-classic"] #radar .dot strong {
+  display: block;
+  max-width: 1.875rem;
+  overflow: hidden;
+  font: inherit;
+  text-overflow: clip;
+}
+
+html[data-theme="odigo-classic"] #radar .dot .avatar {
+  display: grid;
+  align-self: flex-start;
+  margin-left: 2px;
+  width: 1.5625rem;
+  height: 1.5625rem;
+  flex: 0 0 1.5625rem;
+  border: 0;
+  border-radius: 0;
+  background-color: transparent;
+}
+
+html[data-theme="odigo-classic"] #radar .classic-radar-figure {
+  background: url("/odigo-classic/PartnersInSearch.png") no-repeat;
+}
+
+html[data-theme="odigo-classic"] #radar .classic-radar-status {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  left: 2px;
+  width: 1.5625rem;
+  height: 1.5625rem;
+  background: url("/odigo-classic/RadarStatus.png") no-repeat;
+}
+
+html[data-theme="odigo-classic"] .radar-actions {
+  position: absolute;
+  inset: 0;
+  display: block;
+  margin: 0;
+  pointer-events: none;
+}
+
+html[data-theme="odigo-classic"] .radar-actions button {
+  position: absolute;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  pointer-events: auto;
+}
+
+html[data-theme="odigo-classic"] .radar-actions button span {
+  display: none;
+}
+
+html[data-theme="odigo-classic"] #radar-go {
+  top: 11.6875rem;
+  left: 3.5625rem;
+  width: 4.0625rem;
+  height: 1.4375rem;
+  min-height: 0;
+  color: #dfe0e4;
+  background: url("/odigo-classic/Go.png") no-repeat 0 0 / 400% 100%;
+  font: bold 0.625rem Tahoma, Arial, sans-serif;
+  letter-spacing: 0;
+  line-height: 1.4375rem;
+  text-align: center;
+}
+
+html[data-theme="odigo-classic"] #radar-go > span {
+  display: inline;
+  position: relative;
+  top: -0.125rem;
+}
+
+html[data-theme="odigo-classic"] #radar-go:hover {
+  background-position: 66.6667% 0;
+}
+
+html[data-theme="odigo-classic"] #radar-go:active {
+  background-position: 33.3333% 0;
+}
+
+html[data-theme="odigo-classic"] #radar-go:disabled {
+  color: #403f42;
+  background-position: 100% 0;
+  opacity: 1;
+}
+
+html[data-theme="odigo-classic"] #radar-previous,
+html[data-theme="odigo-classic"] #radar-next {
+  /* MODERN: radar pagination is not the documented WorkPanel navigation. */
+  top: 11.5625rem;
+  width: 2.125rem;
+  height: 1.5625rem;
+  border: 1px solid #253b55;
+  color: #e4edf5;
+  background: #476789;
+  font: 0.5rem Tahoma, Arial, sans-serif;
+}
+
+html[data-theme="odigo-classic"] #radar-previous {
+  left: 1.25rem;
+}
+
+html[data-theme="odigo-classic"] #radar-next {
+  left: 7.875rem;
+}
+
+html[data-theme="odigo-classic"] #radar-previous:hover,
+html[data-theme="odigo-classic"] #radar-next:hover {
+  background-color: #5b7da0;
+}
+
+html[data-theme="odigo-classic"] #radar-previous:active,
+html[data-theme="odigo-classic"] #radar-next:active {
+  background-color: #3a5774;
+}
+
+html[data-theme="odigo-classic"] #radar-previous span,
+html[data-theme="odigo-classic"] #radar-next span {
+  display: block;
+}
+
+html[data-theme="odigo-classic"] #filter-toggle {
+  position: absolute;
+  top: 3.9375rem;
+  left: 1.875rem;
+  width: 1.375rem;
+  min-width: 0;
+  height: 1.25rem;
+  border: 1px solid #253b55;
+  background: #476789;
+}
+
+html[data-theme="odigo-classic"] #filter-toggle .filter-icon {
+  width: 1rem;
+  height: 1rem;
+}
+
+html[data-theme="odigo-classic"] .radar-readout {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 0.875rem;
+  color: #f6f8fa;
+  font: 0.5rem Tahoma, Arial, sans-serif;
+  text-shadow: 1px 1px #293851;
+}
+
+html[data-theme="odigo-classic"] #presence-count {
+  position: absolute;
+  top: 0.0625rem;
+  left: 0.25rem;
+  margin: 0;
+  color: #f6f8fa;
+  font-size: 0.5rem;
+}
+
+html[data-theme="odigo-classic"] #radar-page {
+  position: absolute;
+  top: 0.0625rem;
+  right: 0.25rem;
+  margin: 0;
+  color: #f6f8fa;
+  font-size: 0.5rem;
+}
+
+html[data-theme="odigo-classic"] #quick-status-error {
+  position: absolute;
+  z-index: 4;
+  top: 16.5rem;
+  left: 0.25rem;
+  max-width: 11.1875rem;
+  color: #ffd6c9;
+  font-size: 0.5rem;
+}
+
+html[data-theme="odigo-classic"] .workspace:not([data-mobile-view="radar"]) .discovery,
+html[data-theme="odigo-classic"] .workspace[data-mobile-view="radar"] .chat,
+html[data-theme="odigo-classic"] .workspace[data-mobile-view="contacts"] .recent-conversations,
+html[data-theme="odigo-classic"] .workspace[data-mobile-view="conversations"] .contact-list {
+  display: none;
+}
+
+html[data-theme="odigo-classic"] .workspace[data-mobile-view="conversations"] .recent-conversations {
+  display: block;
+}
+
+html[data-theme="odigo-classic"] .chat {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.25rem;
+  color: #101923;
+  background: rgb(92, 133, 185);
+}
+
+html[data-theme="odigo-classic"] .chat label,
+html[data-theme="odigo-classic"] .recent-conversations h2 {
+  color: #eef4fa;
+  font-size: 0.625rem;
+}
+
+html[data-theme="odigo-classic"] .chat input,
+html[data-theme="odigo-classic"] .chat select {
+  width: 100%;
+  min-height: 1.5rem;
+  padding: 0.125rem 0.25rem;
+  border: 1px solid #344d6a;
+  border-radius: 0;
+  color: #111;
+  background: #c8d7e8;
+  font: 0.5625rem Tahoma, Arial, sans-serif;
+}
+
+html[data-theme="odigo-classic"] .chat .people {
+  max-height: 11rem;
+  gap: 0.125rem;
+  margin: 0.25rem 0;
+}
+
+html[data-theme="odigo-classic"] .chat .contact {
+  min-height: 1.625rem;
+  padding: 0.125rem;
+  border: 1px solid #586f89;
+  border-radius: 0;
+  color: #111;
+  background: #b7c9dc;
+  font-size: 0.5625rem;
+}
+
+html[data-theme="odigo-classic"] .chat .contact[aria-pressed="true"] {
+  border-color: #1d3858;
+  background: #e6edf5;
+}
+
+html[data-theme="odigo-classic"] .chat .avatar {
+  width: 1.375rem;
+  height: 1.375rem;
+  flex-basis: 1.375rem;
+}
+
+html[data-theme="odigo-classic"] .avatar.gallery-portrait,
+html[data-theme="odigo-classic"] .dot .radar-avatar-preview .avatar.gallery-portrait {
+  background-image: url("/avatars/odigo-galleries.png");
+}
+
+html[data-theme="odigo-classic"] #filter-backdrop:not([hidden]) {
+  position: fixed;
+  z-index: 7;
+  inset: 0;
+  display: block;
+  width: 100vw;
+  height: 100dvh;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+html[data-theme="odigo-classic"] #filter-panel:not([hidden]) {
+  position: fixed;
+  z-index: 8;
+  top: calc(50% + 0.625rem);
+  left: calc(50% - 12.1875rem);
+  display: block;
+  width: 12.625rem;
+  height: 19.875rem;
+  overflow: hidden;
+  transform: translateY(-50%);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  color: #e2e8f1;
+  background: url("/odigo-classic/FilterBackNew.png") no-repeat 0 0 / 100% 100%;
+  box-shadow: none;
+}
+
+@media (max-width: 390px) {
+  html[data-theme="odigo-classic"]:has(#filter-panel:not([hidden])) {
+    font-size: max(1px, min(16px, 7.9vw, var(--classic-available-height) / 23.875));
+  }
+  html[data-theme="odigo-classic"]:has(#filter-panel:not([hidden])) body {
+    left: auto;
+  }
+  html[data-theme="odigo-classic"] #filter-panel:not([hidden]) {
+    z-index: 21;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+  }
+}
+
+html[data-theme="odigo-classic"] .mobile-drawer-heading {
+  position: absolute;
+  top: 0.125rem;
+  left: 1.25rem;
+  display: block;
+  margin: 0;
+}
+
+html[data-theme="odigo-classic"] .mobile-drawer-heading h2 {
+  color: #d6e0ed;
+  font-size: 0.6875rem;
+  line-height: 1rem;
+}
+
+html[data-theme="odigo-classic"] #close-filters {
+  position: absolute;
+  top: 0.125rem;
+  left: 10.375rem;
+  width: 0.75rem;
+  height: 0.6875rem;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  color: transparent;
+  background: url("/odigo-classic/wing_close.png") no-repeat 0 0 / 300% 100%;
+}
+
+html[data-theme="odigo-classic"] #radar-topics {
+  position: absolute;
+  top: 2rem;
+  left: 1.375rem;
+  display: block;
+  width: 10.25rem;
+  max-height: 6.75rem;
+  overflow: auto;
+  margin: 0;
+  padding: 0.25rem;
+  border: 1px solid #637990;
+  border-radius: 0;
+  background: #4a4b56;
+}
+
+html[data-theme="odigo-classic"] #radar-topics legend {
+  color: #e2e8f1;
+  font-size: 0.5625rem;
+}
+
+html[data-theme="odigo-classic"] #radar-topics label,
+html[data-theme="odigo-classic"] #radar-criteria label {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  color: #e2e8f1;
+  font-size: 0.5625rem;
+}
+
+html[data-theme="odigo-classic"] #radar-topics input {
+  width: 0.75rem;
+  min-height: 0.75rem;
+  margin: 0;
+  padding: 0;
+}
+
+html[data-theme="odigo-classic"] #radar-criteria {
+  position: absolute;
+  top: 9.6875rem;
+  left: 1.375rem;
+  display: grid;
+  width: 10.25rem;
+  max-height: 7.9375rem;
+  grid-template-columns: 1fr;
+  gap: 0.1875rem;
+  overflow: auto;
+}
+
+html[data-theme="odigo-classic"] #radar-criteria label {
+  display: grid;
+  grid-template-columns: 4rem minmax(0, 1fr);
+  gap: 0.1875rem;
+}
+
+html[data-theme="odigo-classic"] #radar-criteria select {
+  min-width: 0;
+  min-height: 1.3125rem;
+  padding: 0 0.125rem;
+  border: 1px solid #364b63;
+  border-radius: 0;
+  color: #111;
+  background: #c7d5e5;
+  font: 0.5rem Tahoma, Arial, sans-serif;
+}
+
+html[data-theme="odigo-classic"] .mobile-filter-go {
+  position: absolute;
+  top: 18.375rem;
+  left: 8.0625rem;
+  display: block;
+  width: 3.8125rem;
+  height: 1.25rem;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  color: #dfe0e4;
+  background: url("/odigo-classic/FilterGo.png") no-repeat 0 0 / 400% 100%;
+  font: bold 0.5625rem Tahoma, Arial, sans-serif;
+}
+
+html[data-theme="odigo-classic"] .mobile-filter-go:hover {
+  background-position: 66.6667% 0;
+}
+
+html[data-theme="odigo-classic"] .mobile-filter-go:active {
+  background-position: 33.3333% 0;
+}
+
+html[data-theme="odigo-classic"] .mobile-filter-go:disabled {
+  background-position: 100% 0;
+}
+
+html[data-theme="odigo-classic"] .join {
+  position: absolute;
+  top: 2.5rem;
+  left: 0.25rem;
+  width: 11.1875rem;
+  max-width: none;
+  height: 14.5rem;
+  overflow: auto;
+  margin: 0;
+  padding: 0.5rem;
+  border: 1px solid #1c3048;
+  border-radius: 0;
+  color: #e4edf5;
+  background: rgb(92, 133, 185);
+}
+
+html[data-theme="odigo-classic"] .join h2 {
+  margin: 0 0 0.5rem;
+  font-size: 0.8125rem;
+}
+
+html[data-theme="odigo-classic"] .join label,
+html[data-theme="odigo-classic"] .join .row {
+  gap: 0.1875rem;
+  margin-bottom: 0.375rem;
+  color: #f0f4f8;
+  font-size: 0.5625rem;
+}
+
+html[data-theme="odigo-classic"] .join input {
+  width: 100%;
+  min-height: 1.5rem;
+  padding: 0.125rem 0.25rem;
+  border: 1px solid #334b66;
+  border-radius: 0;
+  color: #111;
+  background: #d8e2ed;
+  font-size: 0.625rem;
+}
+
+html[data-theme="odigo-classic"] .join .remember-password {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+html[data-theme="odigo-classic"] .join .remember-password input {
+  width: 0.75rem;
+  min-height: 0.75rem;
+}
+
+html[data-theme="odigo-classic"] .join button,
+html[data-theme="odigo-classic"] dialog button {
+  min-height: 1.5rem;
+  padding: 0.125rem 0.375rem;
+  border: 1px solid #334b66;
+  border-radius: 0;
+  color: #f2f6fa;
+  background: #4b6c8e;
+  font-size: 0.5625rem;
+}
+
+html[data-theme="odigo-classic"] dialog {
+  max-width: calc(100vw - 1rem);
+  max-height: calc(100dvh - 1rem);
+  overflow: auto;
+  padding: 0.625rem;
+  border: 2px solid #263d58;
+  border-radius: 0;
+  color: #111923;
+  background: rgb(92, 133, 185);
+  font-family: Tahoma, Arial, sans-serif;
+  font-size: 0.625rem;
+}
+
+html[data-theme="odigo-classic"] dialog::backdrop {
+  background: #101924a8;
+}
+
+html[data-theme="odigo-classic"] dialog h2 {
+  font-size: 0.8125rem;
+}
+
+html[data-theme="odigo-classic"] dialog label {
+  color: #f0f4f8;
+  font-size: 0.5625rem;
+}
+
+html[data-theme="odigo-classic"] dialog input,
+html[data-theme="odigo-classic"] dialog select {
+  min-height: 1.5rem;
+  padding: 0.125rem 0.25rem;
+  border: 1px solid #334b66;
+  border-radius: 0;
+  color: #111;
+  background: #d8e2ed;
+  font-size: 0.5625rem;
+}
+
+html[data-theme="odigo-classic"] #profile-dialog,
+html[data-theme="odigo-classic"] #avatar-dialog {
+  width: min(22rem, calc(100vw - 1rem));
+}
+
+html[data-theme="odigo-classic"] :is(button, input, select):focus-visible {
+  outline: 1px dotted #182d47;
+  outline-offset: 1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-theme="odigo-classic"] #radar.scanning .sweep {
+    animation: none;
+    transform: rotate(0deg);
+  }
+}
+
+#admin-session-badge {
+  position: fixed;
+  inset-block-start: calc(env(safe-area-inset-top) + .4rem);
+  inset-inline-end: calc(env(safe-area-inset-right) + .4rem);
+  z-index: 30;
+  max-inline-size: min(24rem, 70vw);
+  padding: .25rem .55rem;
+  border: 1px solid #d59730;
+  border-radius: .35rem;
+  background: #332307;
+  color: #ffdd94;
+  font: bold .75rem/1.3 system-ui, sans-serif;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+

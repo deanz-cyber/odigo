@@ -1,0 +1,3234 @@
+{
+  "format": "Odigo ORF",
+  "version": 4,
+  "encoding": "UTF8",
+  "source": "Media/Basic/skin.orf",
+  "sections": {
+    "#Url color": {
+      "URL_COLOR": [
+        0,
+        0,
+        255
+      ],
+      "VISITED_URL_COLOR": [
+        85,
+        26,
+        139
+      ]
+    },
+    "#Buttons Sizes": {
+      "BIG_BUTTON_SIZE": [
+        80,
+        21
+      ],
+      "DEF_BUTTON_SIZE": [
+        58,
+        21
+      ],
+      "LIGHT_BUTTON_SIZE": [
+        63,
+        20
+      ],
+      "REG_BTN_SIZE": [
+        59,
+        21
+      ],
+      "MOOD_LABEL_SIZE": [
+        19,
+        19
+      ]
+    },
+    "#default Odigo Charformat": {
+      "DEFAULT_TEXT_COLOR": [
+        0,
+        0,
+        0
+      ]
+    },
+    "# Base dlialog Colors": {
+      "IDS_SK_DLG_BORDER_PEN1_COLOR": [
+        19,
+        21,
+        24
+      ],
+      "IDS_SK_DLG_BORDER_PEN2_COLOR": [
+        71,
+        88,
+        109
+      ],
+      "IDS_SK_DLG_BORDER_PEN3_COLOR": [
+        56,
+        74,
+        98
+      ],
+      "IDS_SK_DLG_BORDER_PEN4_COLOR": [
+        102,
+        140,
+        170
+      ],
+      "IDS_SK_DLG_BORDER_PEN5_COLOR": [
+        64,
+        86,
+        119
+      ],
+      "IDS_SK_DLG_BORDER_PEN6_COLOR": [
+        85,
+        118,
+        147
+      ],
+      "IDS_SK_DLG_BORDER_PEN7_COLOR": [
+        73,
+        106,
+        134
+      ],
+      "IDS_SK_DLG_BORDER_PEN8_COLOR": [
+        67,
+        94,
+        124
+      ],
+      "IDS_SK_DLG_BORDER_PEN9_COLOR": [
+        11,
+        11,
+        12
+      ],
+      "IDS_SK_DLG_BORDER_PEN10_COLOR": [
+        86,
+        103,
+        115
+      ],
+      "IDS_SK_DLG_BORDER_PEN11_COLOR": [
+        122,
+        147,
+        164
+      ],
+      "IDS_SK_DLG_BKGND_COLOR_BRUSH": [
+        186,
+        213,
+        232
+      ],
+      "IDS_SK_DLG_CAPTION_PEN_BG": [
+        67,
+        94,
+        124
+      ],
+      "IDS_SK_DLG_BORDER_PEN12_COLOR": [
+        119,
+        150,
+        171
+      ],
+      "IDS_SK_DLG_TITLE_FONT_COLOR": [
+        224,
+        231,
+        238
+      ],
+      "IDS_SK_DLG_CAPTION_CONTROLS_HEIGHT": 14,
+      "IDS_SK_DLG_CAPTION_CONTROLS_SPACING": 2,
+      "IDS_SK_DLG_CAPTION_CONTROLS_FROM_EDGE": 2,
+      "IDS_SK_MESSAGE_FORECOLOR": [
+        0,
+        0,
+        0
+      ]
+    },
+    "# general colors": {
+      "IDS_SK_TRANSPARENT_COLOR": [
+        255,
+        0,
+        0
+      ],
+      "BTN_TEXT_CLR": [
+        255,
+        255,
+        255
+      ],
+      "LIGHT_BTN_TEXT_COLOR": [
+        0,
+        0,
+        0
+      ],
+      "BTN_TEXT_DISABLE_CLR": [
+        192,
+        192,
+        192
+      ],
+      "EDIT_DEFAULT_BG_COLOR": [
+        255,
+        255,
+        255
+      ],
+      "EDIT_DEFAULT_FG_COLOR": [
+        0,
+        0,
+        0
+      ],
+      "EDIT_DEFAULT_BG_DISABLED_COLOR": [
+        192,
+        192,
+        192
+      ],
+      "EDIT_DEFAULT_SHADE_1_COLOR": [
+        128,
+        128,
+        128
+      ],
+      "EDIT_DEFAULT_SHADE_2_COLOR": [
+        192,
+        192,
+        192
+      ],
+      "TAB_TEXT_COLOR": [
+        0,
+        0,
+        0
+      ],
+      "RADIOCHECK_TEXT_DISABLE_CLR": [
+        192,
+        192,
+        192
+      ],
+      "RADIOCHECK_TEXT_CLR": [
+        0,
+        0,
+        0
+      ],
+      "DIALOG_DEFAULT_TEXT_DISABLED_COLOR": [
+        122,
+        122,
+        122
+      ],
+      "DIALOG_DEFAULT_BUTTON_DISABLED_COLOR": [
+        103,
+        107,
+        111
+      ]
+    },
+    "#Main Window": {
+      "IDS_SK_MAIN_TAB_SIZE": [
+        179,
+        232
+      ],
+      "IDS_SK_MAIN_TAB_BUTTONS_FRAMES": 5,
+      "IDS_SK_MAIN_TAB_XY": [
+        4,
+        40
+      ],
+      "IDS_SK_MAIN_TAB_LEFT_GAP": 14,
+      "CHAT_MODE_SELECTOR_XY": [
+        158,
+        274
+      ],
+      "CHAT_MODE_SELECTOR_SPACING": 6,
+      "MENUBAR_XY": [
+        20,
+        25
+      ],
+      "INCOMING_MSG_XY": [
+        4,
+        309
+      ],
+      "INCOMING_MSG_BUTTON_WIDTH": 28,
+      "INCOMING_MSG_ANIM_DELAY": 120,
+      "OPTIONS_BUTTON_XY": [
+        3,
+        333
+      ],
+      "OPTIONS_BUTTON_WIDTH": 29,
+      "WING_BUTTON_XY": [
+        -2,
+        238
+      ],
+      "WING_BUTTON_WIDTH": 25,
+      "MAIN_ADS_AREA_RECT": [
+        34,
+        275,
+        154,
+        365
+      ],
+      "PANNELS_BACKGROUND_COLOR": [
+        92,
+        133,
+        185
+      ]
+    },
+    "#Base Dialogue Properties": {
+      "IDS_FLASH_RATE": 1000
+    },
+    "#Main caption": {
+      "IDS_SK_MAIN_CAPTION_TITLE_CLR": [
+        215,
+        226,
+        235
+      ],
+      "IDS_SK_MAIN_CAPTION_TITLE_SHADOW_CLR": [
+        57,
+        72,
+        91
+      ],
+      "IDS_SK_MAIN_CAPTION_TITLE_RECT": [
+        30,
+        0,
+        128,
+        25
+      ],
+      "IDS_SK_MAIN_CAPTION_ICON_XY": [
+        11,
+        5
+      ],
+      "IDS_SK_MAIN_CAPTION_CONTROLS_HEIGHT": 14,
+      "IDS_SK_MAIN_CAPTION_CONTROLS_SPACING": 2,
+      "IDS_SK_MAIN_CAPTION_CONTROLS_FROM_EDGE": 12
+    },
+    "#Work panel": {
+      "IDS_SK_NAVIGATE_DOWN_XY": [
+        126,
+        185
+      ],
+      "IDS_SK_NAVIGATE_UP_XY": [
+        20,
+        185
+      ],
+      "IDS_SK_NAVIGATION_BUTTON_WIDTH": 34,
+      "IDS_SK_GO_XY": [
+        57,
+        187
+      ],
+      "IDS_SK_GO_BUTTON_WIDTH": 65,
+      "ID_SK_WORK_TITLE_COLOR": [
+        246,
+        248,
+        250
+      ],
+      "ID_SK_WORK_TITLE_SHADOW_COLOR": [
+        41,
+        56,
+        81
+      ],
+      "ID_SK_WORK_TITLE_Y": 1,
+      "ID_SK_WORK_TITLES_GAP": 0,
+      "ID_SK_WORK_MSG_COLOR": [
+        97,
+        241,
+        253
+      ]
+    },
+    "# Go button": {
+      "IDS_SK_GO_TEXT_OFFSET": [
+        0,
+        -2
+      ],
+      "IDS_SK_GO_TEXT_CLR": [
+        223,
+        224,
+        228
+      ],
+      "IDS_SK_GO_DISABLED_TEXT_CLR": [
+        64,
+        63,
+        66
+      ]
+    },
+    "#Radar": {
+      "IDS_RADAR_CPDS_IN_VIEW": 10,
+      "IDS_SK_RADAR_RADIUS": 75,
+      "IDS_SK_RADAR_CENTER": [
+        89,
+        108
+      ],
+      "IDS_SK_CHAT_PARTNER_SIZE": [
+        30,
+        36
+      ],
+      "IDS_SK_PARTNER_IMG_WIDTH": 25,
+      "IDS_SK_PARTNER_TEXT_CLR": [
+        250,
+        250,
+        250
+      ],
+      "IDS_SK_RADAR_NO_BROWSER_DELAY": 1000,
+      "IDS_SK_RADAR_NO_BROWSER_MAX_BLINK": 4,
+      "IDS_SK_BEAM_COLOR": [
+        31,
+        109,
+        250
+      ],
+      "IDS_SK_BEAM_DELAY": 80,
+      "IDS_SK_BEAM_ANGLE": 40,
+      "IDS_SK_BEAM_STEP": 5,
+      "IDS_SK_DOTS_BTN_XY": [
+        49,
+        170
+      ],
+      "IDS_SK_DOTS_BTN_WIDTH": 80,
+      "IDS_SK_RADAR_CHAT_BTN_X_Y_WIDTH": [
+        144,
+        30,
+        27,
+        0
+      ],
+      "IDS_SK_USERS_IN_ROOM_MAX_IND": 9,
+      "IDS_SK_USERS_IN_ROOM_TEXT_OFFSET": [
+        -1,
+        -1
+      ],
+      "IDS_SK_USERS_IN_ROOM_TEXT_COLOR": [
+        255,
+        255,
+        255
+      ],
+      "IDS_SK_DOTS_MSG_COLOR": [
+        97,
+        241,
+        253
+      ],
+      "IDS_SK_RADAR_LABELS_XY": [
+        39,
+        55
+      ],
+      "RADAR_LABELS_GAP": 4,
+      "RADAR_LABELS_COLOR": [
+        178,
+        246,
+        251
+      ],
+      "RADAR_LABELS_HI_COLOR": [
+        255,
+        255,
+        255
+      ],
+      "RADAR_TEXT_ICONS_WIDTH": 15,
+      "RADAR_TEXT_ICONS_GAP": 3,
+      "RADAR_TEXT_SEE_PEOPLE_Y": 148,
+      "RADAR_TEXT_STATUS_WIDTH": 25
+    },
+    "# Face": {
+      "IDS_SK_FACE_SIZE": [
+        45,
+        45
+      ],
+      "IDS_SK_FACE_BACK_CLR": [
+        0,
+        0,
+        0
+      ],
+      "IDS_SK_FACE_TEXT_CLR": [
+        255,
+        255,
+        255
+      ],
+      "IDS_SK_FACE_OPENING_DELAY": 250,
+      "IDS_SK_FACE_BORDER_HI": [
+        73,
+        94,
+        98
+      ],
+      "IDS_SK_FACE_BORDER_SHADOW": [
+        4,
+        20,
+        20
+      ],
+      "IDS_SK_FACE_MIKE_POSITION": [
+        0,
+        16
+      ]
+    },
+    "#Progress Bar": {
+      "PROGRESSBAR_PRECENT_CLR": [
+        255,
+        255,
+        255
+      ],
+      "PROGRESSBAR_HIGHPRECENT_CLR": [
+        0,
+        0,
+        0
+      ]
+    },
+    "# Graph": {
+      "IDS_SK_GRAPH_XY": [
+        10,
+        36
+      ],
+      "IDS_SK_GRAPH_MODE_XY": [
+        28,
+        8
+      ],
+      "IDS_SK_GRAPH_MODE_WIDTH": 146,
+      "IDS_SK_GRAPH_MODE_MENU_WIDTH": 120,
+      "IDS_SK_GRAPH_MODE_MENU_BUTTON_GAP": [
+        3,
+        -1
+      ],
+      "IDS_SK_GRAPH_NUMBER_OF_COLORS": 10,
+      "IDS_SK_GRAPH_BARS_IN_VIEW": 6,
+      "IDS_SK_BAR_MIN_LENGTH": 3,
+      "IDS_SK_BAR_MAX_LENGTH": 134,
+      "IDS_SK_BAR_WIDTH": 10,
+      "IDS_SK_BAR_BAR_FROM_BASE": 12,
+      "IDS_SK_BAR_ARROW_GAP": 1,
+      "IDS_SK_BAR_ARROW_BMP_WIDTH": 5,
+      "IDS_SK_BAR_TO_BAR_GAP": 1,
+      "IDS_SK_BAR_INDEX_GAP": 2,
+      "IDS_SK_BAR_LABEL_GAP": 0,
+      "IDS_SK_BAR_LABEL_FROM_BASE": 12,
+      "IDS_SK_BAR_SELECTED_TEXT_COLOR": [
+        255,
+        255,
+        255
+      ],
+      "IDS_SK_BAR_TEXT_COLOR": [
+        214,
+        224,
+        237
+      ],
+      "IDS_SK_BAR_SHADOW_COLOR": [
+        0,
+        0,
+        0
+      ],
+      "IDS_BAR_MEANINGFUL_CHANGE_PRCNT": 5,
+      "IDS_BAR_ANIMATION_RATE": 4,
+      "IDS_BAR_ANIMATION_TIMER_DELAY": 20,
+      "IDS_GRAPH_SAFETY_BARS_NUM": 2,
+      "IDS_GRAPH_DIFF_RANGE_MARK": 3,
+      "IDS_GRAPH_NAVIGATION_AMOUNT": 1,
+      "IDS_SK_GRAPH_HEIGHT": 185,
+      "IDS_SK_BACK_TO_FIRST_BTN_WIDTH": 9,
+      "IDS_SK_BACK_TO_FIRST_BTN_XY": [
+        12,
+        28
+      ],
+      "GRAPH_DFAULT_COLOR": [
+        255,
+        138,
+        0
+      ]
+    },
+    "#graph waiting anim": {
+      "IDS_SK_GRAPH_WAIT_ANIM_XY": [
+        160,
+        0
+      ],
+      "IDS_SK_GRAPH_WAIT_FRAME_COUNT": 21,
+      "IDS_SK_GRAPH_WAIT_FRAME_WIDTH": 12,
+      "IDS_SK_GRAPH_WAIT_FRAME_RATE": 111
+    },
+    "# Selector Menu": {
+      "IDS_SK_SELECTION_BACK_COLOR": [
+        59,
+        99,
+        134
+      ],
+      "IDS_SK_SELECTION_BACK_SLCT_COLOR": [
+        40,
+        73,
+        103
+      ],
+      "IDS_SK_SELECTION_TEXT_COLOR": [
+        220,
+        229,
+        240
+      ],
+      "IDS_SK_SELECTION_TEXT_SLCT_COLOR": [
+        255,
+        255,
+        255
+      ],
+      "IDS_SK_SELECTION_V_GAP": 4,
+      "IDS_SK_SELECTION_H_GAP": 6,
+      "IDS_SK_SELECTION_BMP_TEXT_GAP": 6,
+      "IDS_SK_SELECTION_ARROW_FROM_EDGE": 4,
+      "IDS_SK_SLCT_SMALL_ICON_WIDTH": 16,
+      "IDS_SK_SELECTION_ICON_WIDTH": 19,
+      "IDS_SK_MENU_BORDER_WIDTH": 7,
+      "IDS_SK_MENU_BORDER_COLOR_1": [
+        0,
+        0,
+        0
+      ],
+      "IDS_SK_MENU_BORDER_COLOR_2": [
+        83,
+        91,
+        107
+      ],
+      "IDS_SK_MENU_BORDER_COLOR_3": [
+        125,
+        136,
+        146
+      ],
+      "IDS_SK_MENU_BORDER_COLOR_4": [
+        92,
+        107,
+        122
+      ],
+      "IDS_SK_MENU_BORDER_COLOR_5": [
+        40,
+        46,
+        51
+      ],
+      "IDS_SK_MENU_BORDER_COLOR_6": [
+        113,
+        151,
+        184
+      ],
+      "IDS_SK_MENU_BORDER_COLOR_7": [
+        0,
+        0,
+        0
+      ],
+      "IDS_SK_MENU_BORDER_COLOR_8": [
+        83,
+        91,
+        107
+      ],
+      "IDS_SK_MENU_BORDER_COLOR_9": [
+        125,
+        136,
+        146
+      ],
+      "IDS_SK_MENU_BORDER_COLOR_10": [
+        92,
+        107,
+        122
+      ],
+      "IDS_SK_MENU_BORDER_COLOR_11": [
+        40,
+        46,
+        51
+      ],
+      "IDS_SK_MENU_BORDER_COLOR_12": [
+        5,
+        65,
+        125
+      ],
+      "IDS_SK_MENU_SCROLL_BUT_HEIGHT": 11,
+      "IDS_SK_MENU_SCROLL_BUT_WIDTH": 59,
+      "IDS_SK_MENU_SCROLL_REPEAT_INTERVAL": 100,
+      "IDS_SK_SELECTOR_MENU_BORDER_ROUND_FACTOR": 0,
+      "IDS_SK_SELECTOR_MENU_MAX_HEIGHT_PERCENT_OF_DESK": 60,
+      "IDS_SK_SELECTOR_MENU_RIGHT_DIRECTION_PERCENT": 60,
+      "IDS_SK_TREEMENU_HAS_ICON_DEPTH": 1
+    },
+    "#Face selector": {
+      "IDS_SK_FACE_SELECTOR_SLC_COLOR": [
+        0,
+        255,
+        0
+      ],
+      "IDS_SK_FACE_SELECTOR_SLC_LINE_WIDTH": 3
+    },
+    "#selector button": {
+      "IDS_SK_SELECTOR_BUT_LABEL_COLOR": [
+        13,
+        14,
+        15
+      ],
+      "IDS_SK_SELECTOR_BUT_VALUE_COLOR": [
+        201,
+        229,
+        225
+      ],
+      "IDS_SK_SELECTOR_BUT_LABEL_HI_COLOR": [
+        233,
+        237,
+        241
+      ],
+      "IDS_SK_SELECTOR_BUT_VALUE_HI_COLOR": [
+        133,
+        215,
+        253
+      ],
+      "IDS_SK_SELECTOR_BUT_DISABLED_COLOR": [
+        101,
+        110,
+        126
+      ],
+      "IDS_SK_CAT_SELECTOR_BUT_VALUE_WIDTH": 123,
+      "IDS_SK_CAT_SELECTOR_BUT_VALUE_XY": [
+        31,
+        9
+      ],
+      "IDS_SK_CAT_SELECTOR_BUTTON_SIZE": [
+        164,
+        31
+      ],
+      "IDS_SK_SELECTOR_BUTTON_WIDTH": 164,
+      "IDS_SK_SELECTOR_BUT_LABEL_XY": [
+        7,
+        4
+      ],
+      "IDS_SK_SELECTOR_BUT_VALUE_XY": [
+        70,
+        4
+      ],
+      "IDS_SK_SELECTOR_BUT_LABEL_WIDTH": 56,
+      "IDS_SK_SELECTOR_BUT_VALUE_WIDTH": 90
+    },
+    "# menu": {
+      "IDS_SK_MENU_COLOR": [
+        93,
+        88,
+        97
+      ],
+      "IDS_SK_MENU_TEXT_COLOR": [
+        224,
+        223,
+        224
+      ],
+      "IDS_SK_MENU_HIGHLIGHT_COLOR": [
+        67,
+        51,
+        81
+      ],
+      "IDS_SK_MENU_HIGHLIGHTTEXT_COLOR": [
+        255,
+        255,
+        255
+      ],
+      "IDS_SK_MENU_BORDER_EXTENDED_HEIGHT": 13,
+      "IDS_SK_MENU_SCROLL_BUT_FROM_EDGE": 2,
+      "IDS_SK_MENU_ARROW_WIDTH": 7,
+      "IDS_SK_NUM_OF_ITEMS_IN_MENU": 7,
+      "IDS_SK_MENU_SEPARATOR_HEIGHT": 5,
+      "IDS_SK_MENU_TEXT_MARGIN": 7,
+      "IDS_SK_MENUBAR_TEXT_MARGIN": 3,
+      "IDS_SK_MENUBAR_TEXT_COLOR": [
+        255,
+        255,
+        255
+      ],
+      "IDS_SK_MENUBAR_COLOR": [
+        72,
+        61,
+        72
+      ]
+    },
+    "#Popup menus": {
+      "IDS_SK_POPUP_MENU_COLOR": [
+        59,
+        99,
+        134
+      ],
+      "IDS_SK_POPUP_MENU_TEXT_COLOR": [
+        224,
+        223,
+        224
+      ],
+      "IDS_SK_POPUP_MENU_HIGHLIGHT_COLOR": [
+        48,
+        3,
+        94
+      ],
+      "IDS_SK_POPUP_MENU_HIGHLIGHTTEXT_COLOR": [
+        186,
+        185,
+        185
+      ],
+      "IDS_SK_POPUP_MENU_BORDER_SHDW_COLOR": [
+        5,
+        65,
+        125
+      ],
+      "IDS_SK_POPUP_MENU_BORDER_HI_COLOR": [
+        113,
+        151,
+        184
+      ]
+    },
+    "# General Window Constants": {
+      "IDS_SK_DLG_CTRL_BUT_WIDTH": 14,
+      "IDS_SK_WND_RGN_CURVE": 40,
+      "IDS_SK_BTN_FRAME_WIDTH": 58,
+      "IDS_SK_WND_WIDTH": 188,
+      "IDS_SK_WND_HEIGHT": 382
+    },
+    "# Status bar": {
+      "IDS_SK_STATUS_BAR_LOCATION": [
+        32,
+        367
+      ],
+      "IDS_SK_STATUS_BAR_TEXT_COLOR": [
+        255,
+        255,
+        255
+      ],
+      "IDS_STATUSBAR_DEFAULT_DISPLAY_TIME": 3500,
+      "IDS_SK_STATUS_BAR_STATE_PT": [
+        90,
+        0
+      ],
+      "IDS_STATUS_BAR_MSG_RECT": [
+        4,
+        0,
+        119,
+        11
+      ],
+      "IDS_SK_STATUS_BAR_AWAY_COLOR": [
+        99,
+        149,
+        100
+      ],
+      "IDS_SK_STATUS_BAR_OFFLINE_COLOR": [
+        68,
+        172,
+        202
+      ]
+    },
+    "# Wing (Filter panel)": {
+      "IDS_SK_FILTER_PANEL_SIZE": [
+        202,
+        318
+      ],
+      "IDS_SK_FILTER_PANEL_CONTAINER_SIZE": [
+        183,
+        260
+      ],
+      "IDS_SK_FILTER_SELECTORS_XY": [
+        22,
+        32
+      ],
+      "IDS_SK_FILTER_SUB_TITLE_XY": [
+        20,
+        140
+      ],
+      "IDS_SK_FILTER_SELECTORS2_XY": [
+        22,
+        155
+      ],
+      "IDS_SK_FILTER_SELECTORS_GAP": 3,
+      "IDS_SK_FILTER_SELECTORS_SMALL_GAP": 0,
+      "IDS_SK_FILTER_RESET_BUTTON_WIDTH": 42,
+      "IDS_SK_FILTER_PRESET_BUTTON_WIDTH": 42,
+      "IDS_SK_FILTER_PRESET_BUTTON_XY": [
+        12,
+        294
+      ],
+      "IDS_SK_FILTER_RESET_BUTTON_XY": [
+        54,
+        294
+      ],
+      "IDS_SK_FILTER_GO_BUTTON_XY": [
+        129,
+        294
+      ],
+      "IDS_SK_FILTER_TITLE_COLOR": [
+        214,
+        224,
+        237
+      ],
+      "IDS_SK_FILTER_GO_WIDTH": 61,
+      "IDS_SK_WING_ROUND_EDGE": 3,
+      "IDS_SK_FILTER_CLOSE_BUTTON_XY": [
+        186,
+        4
+      ],
+      "IDS_SK_FILTER_CLOSE_BUTTON_WIDTH": 12,
+      "IDS_SK_FILTER_SCROLL_WIDTH": 16
+    },
+    "# Chat mode selector": {
+      "CHAT_MODE_IMAGE_OFFSET": [
+        2,
+        2
+      ],
+      "CHAT_MODE_BUTTON_WIDTH": 24
+    },
+    "# tray": {
+      "IDS_TRAY_STATUS_AMOUNT_ICONS": 6,
+      "IDS_TRAY_STATUS_AMOUNT_LOOPS": 1,
+      "IDS_TRAY_STATUS_TIMEOUT": 60,
+      "IDS_TRAY_DEFAULT_AMOUNT_ICONS": 2,
+      "IDS_TRAY_DEFAULT_AMOUNT_LOOPS": 0,
+      "IDS_TRAY_DEFAULT_TIMEOUT": 500,
+      "IDS_TRAY_NO_ANIM_AMOUNT_ICONS": 1,
+      "IDS_TRAY_NO_ANIM_AMOUNT_LOOPS": 1,
+      "IDS_TRAY_NO_ANIM_TIMEOUT": 50
+    },
+    "# List Box": {
+      "LIST_BOX_DEFAULT_BG_COLOR": [
+        127,
+        152,
+        169
+      ],
+      "LIST_BOX_DEFAULT_TEXT_COLOR": [
+        0,
+        0,
+        0
+      ],
+      "LIST_BOX_DEFAULT_SELECTION_COLOR": [
+        255,
+        236,
+        247
+      ],
+      "LIST_BOX_DEFAULT_SEL_BG_COLOR": [
+        19,
+        111,
+        162
+      ],
+      "LIST_BOX_DEFAULT_BITMAP_TEXT_GAP": 3,
+      "LIST_BOX_LEFT_GAP": 3
+    },
+    "#Preferences Dialog": {
+      "ID_PREFER_DLG_SIZE": [
+        478,
+        310
+      ],
+      "ID_PREFER_CYSEPARATOR": 3,
+      "ID_PREFER_CYTEXTMARGIN": 5,
+      "ID_PREFER_CXTEXTMARGIN": 100,
+      "ID_PREFER_CYINDENT": 10,
+      "ID_PREFER_CXINDENT": 5,
+      "ID_PREFER_CXRADIO": 25,
+      "ID_PREFER_CXCHECKBOX": 25,
+      "ID_PREFER_CONN_INTRO_SIZE": [
+        420,
+        32
+      ],
+      "IDS_SK_SEPARATOR_CLR1": [
+        119,
+        148,
+        170
+      ],
+      "IDS_SK_SEPARATOR_CLR2": [
+        85,
+        112,
+        134
+      ],
+      "IDS_SK_SEPARATOR_CLR3": [
+        55,
+        60,
+        64
+      ]
+    },
+    "#Communication Center Dialog": {
+      "CCD_COM_CENTER_DLG_MIN_SIZE": [
+        385,
+        250
+      ],
+      "CCD_LIGHT_BTN_TEXT_COLOR": [
+        0,
+        0,
+        0
+      ],
+      "TAB_LINE_COLOR1": [
+        164,
+        189,
+        206
+      ],
+      "TAB_LINE_COLOR2": [
+        119,
+        148,
+        170
+      ],
+      "TAB_LINE_COLOR3": [
+        85,
+        112,
+        134
+      ],
+      "TAB_LINE_COLOR4": [
+        89,
+        98,
+        105
+      ],
+      "TAB_LINE_COLOR5": [
+        255,
+        255,
+        255
+      ],
+      "FONT_ATTRTIB_DEF_BG_COLOR": [
+        255,
+        255,
+        255
+      ],
+      "FONT_ATTRTIB_DEF_FG_COLOR": [
+        0,
+        0,
+        0
+      ],
+      "BAR_PEN_COLOR1": [
+        0,
+        0,
+        0
+      ],
+      "BAR_PEN_COLOR2": [
+        250,
+        250,
+        250
+      ],
+      "FIRST_TAB_WIDTH": 80,
+      "MID_TAB_WIDTH": 71,
+      "WND_XY_MOD_RAND": 16,
+      "CCD_MAILMAN_POS": [
+        331,
+        198
+      ],
+      "CCD_NICK_NAME_RECT": [
+        73,
+        23,
+        233,
+        43
+      ],
+      "CCD_TABS_RECT": [
+        1,
+        70,
+        370,
+        196
+      ],
+      "CCD_PANELS_RECT": [
+        1,
+        100,
+        367,
+        206
+      ],
+      "CCD_MESSAGE_EDIT_RECT": [
+        5,
+        34,
+        360,
+        112
+      ],
+      "CCD_MULTI_RECIPIENT_EDIT_RECT": [
+        70,
+        20,
+        360,
+        68
+      ]
+    },
+    "#URL tab": {
+      "URLT_URL_EDIT_DEFAULT_FG_COLOR": [
+        0,
+        0,
+        0
+      ]
+    },
+    "#Def colors for color selector": {
+      "SELECTOR_COLOR0": [
+        109,
+        216,
+        255
+      ],
+      "SELECTOR_COLOR1": [
+        227,
+        1,
+        233
+      ],
+      "SELECTOR_COLOR2": [
+        33,
+        0,
+        228
+      ],
+      "SELECTOR_COLOR3": [
+        255,
+        187,
+        255
+      ],
+      "SELECTOR_COLOR4": [
+        34,
+        156,
+        0
+      ],
+      "SELECTOR_COLOR5": [
+        255,
+        210,
+        0
+      ],
+      "SELECTOR_COLOR6": [
+        248,
+        122,
+        0
+      ],
+      "SELECTOR_COLOR7": [
+        255,
+        49,
+        0
+      ],
+      "SELECTOR_COLOR8": [
+        92,
+        15,
+        0
+      ],
+      "SELECTOR_COLOR9": [
+        192,
+        192,
+        192
+      ],
+      "SELECTOR_COLOR10": [
+        22,
+        22,
+        22
+      ],
+      "SELECTOR_COLOR11": [
+        255,
+        255,
+        255
+      ],
+      "SUM_COLORS_IN_SEL": 12
+    },
+    "#Def sizes for font size selector": {
+      "SB_SUM_SELECTOR_SIZES": 7,
+      "SELECTOR_SIZE_1": 12,
+      "SELECTOR_SIZE_2": 14,
+      "SELECTOR_SIZE_3": 18,
+      "SELECTOR_SIZE_4": 22,
+      "SELECTOR_SIZE_5": 24,
+      "SELECTOR_SIZE_6": 28,
+      "SELECTOR_SIZE_7": 36
+    },
+    "#TimeOut Selector": {
+      "TO_HIGHLIGHTTEXT_COLOR": [
+        255,
+        255,
+        255
+      ],
+      "TO_TEXT_COLOR": [
+        0,
+        0,
+        0
+      ],
+      "TO_BG_COLOR": [
+        186,
+        213,
+        232
+      ],
+      "TO_HIGHLIGHT_COLOR": [
+        6,
+        44,
+        94
+      ]
+    },
+    "#Existing user registration dialog": {
+      "EXISTING_REG_DLG_SIZE": [
+        320,
+        195
+      ],
+      "EXISTING_REG_INFO_XY": [
+        12,
+        20
+      ],
+      "EXISTING_REG_INFO_WIDTH": 298,
+      "EXISTING_REG_ID_LABEL_XY": [
+        12,
+        20
+      ],
+      "EXISTING_REG_ID_EDIT_RECT": [
+        100,
+        18,
+        250,
+        40
+      ],
+      "EXISTING_REG_PASS_LABEL_XY": [
+        12,
+        50
+      ],
+      "EXISTING_REG_ID_PASS_EDIT_RECT": [
+        100,
+        48,
+        250,
+        70
+      ],
+      "EXISTING_REG_SAVE_PASSWORD_RECT": [
+        12,
+        78,
+        300,
+        93
+      ],
+      "EXISTING_REG_FRW_INFO_XY": [
+        12,
+        115
+      ],
+      "EXISTING_REG_NO_FIREWALL_RECT": [
+        12,
+        115,
+        220,
+        130
+      ],
+      "EXISTING_REG_YES_FIREWALL_RECT": [
+        12,
+        135,
+        220,
+        150
+      ],
+      "EXISTING_REG_USING_PROXY_RECT": [
+        12,
+        175,
+        220,
+        190
+      ],
+      "EXISTING_REG_LINE1Y": 100,
+      "EXISTING_REG_LINE2Y": 205,
+      "EXISTING_REG_FORGOT_PASS_RECT": [
+        12,
+        110,
+        300,
+        128
+      ],
+      "EXISTING_REG_FORGOT_ID_RECT": [
+        12,
+        130,
+        300,
+        148
+      ],
+      "EXISTING_REG_OK_BUT_PT": [
+        175,
+        155
+      ],
+      "EXISTING_REG_CLOSE_BUT_PT": [
+        240,
+        155
+      ],
+      "EXISTING_REG_LINE_CLR": [
+        255,
+        255,
+        255
+      ],
+      "SEND_USER_REG_DLG_SIZE": [
+        295,
+        125
+      ],
+      "SEND_USER_REG_LABEL_RECT": [
+        10,
+        30,
+        230,
+        75
+      ],
+      "SEND_USER_REG_BUT_Y": 85,
+      "SEND_USER_REG_MAILMAN_XY": [
+        235,
+        30
+      ]
+    },
+    "# New User type chooser dialog": {
+      "NUT_DLG_SIZE": [
+        351,
+        101
+      ],
+      "NUT_INFO_LABEL_XY": [
+        16,
+        31
+      ],
+      "NUT_INFO_WIDTH": 317,
+      "NUT_CLOSE_BUTTON_LOCATION": [
+        266,
+        64
+      ],
+      "NUT_OKAY_BUTTON_LOCATION": [
+        201,
+        64
+      ],
+      "NUT_NEW_USER_RECT": [
+        81,
+        36,
+        184,
+        53
+      ],
+      "NUT_EXISTING_USER_RECT": [
+        185,
+        36,
+        300,
+        53
+      ],
+      "NUT_NEW_REGISTER_LINK_RECT": [
+        16,
+        36,
+        300,
+        53
+      ]
+    },
+    "# Select Bar": {
+      "SB_BAR_SIZE": [
+        335,
+        25
+      ],
+      "SB_SHORT_BAR_SIZE": [
+        300,
+        26
+      ],
+      "SB_FONT_RECT_POS": [
+        4,
+        5
+      ],
+      "SB_SIZE_RECT_POS": [
+        130,
+        5
+      ],
+      "SB_BOLD_BOX_SIZE": [
+        13,
+        13
+      ],
+      "SB_BOLD_BOX_POS": [
+        174,
+        6
+      ],
+      "SB_BOLD_STATIC_POS": [
+        188,
+        6
+      ],
+      "SB_ITALIC_BOX_SIZE": [
+        13,
+        13
+      ],
+      "SB_ITALIC_BOX_POS": [
+        208,
+        6
+      ],
+      "SB_ITALIC_STATIC_POS": [
+        224,
+        8
+      ],
+      "SB_BGCOLOR_ICON_SIZE": [
+        25,
+        20
+      ],
+      "SB_BGCOLOR_ICON_POS": [
+        239,
+        3
+      ],
+      "SB_BGCOLOR_STATIC_SIZE": [
+        15,
+        15
+      ],
+      "SB_BGCOLOR_STATIC_POS": [
+        266,
+        5
+      ],
+      "SB_FGCOLOR_ICON_SIZE": [
+        25,
+        20
+      ],
+      "SB_FGCOLOR_ICON_POS": [
+        289,
+        3
+      ],
+      "SB_FGCOLOR_STATIC_SIZE": [
+        15,
+        15
+      ],
+      "SB_FGCOLOR_STATIC_POS": [
+        316,
+        5
+      ],
+      "SB_SUM_SELECTOR_FONTS": 11
+    },
+    "# User Chooser": {
+      "USER_CHOOSER_DLG_SIZE": [
+        300,
+        155
+      ],
+      "USER_CHOOSER_COMBO_RECT": [
+        100,
+        35,
+        270,
+        55
+      ],
+      "USER_CHOOSER_NAME_XY": [
+        20,
+        40
+      ],
+      "USER_CHOOSER_PASS_XY": [
+        20,
+        70
+      ],
+      "USER_CHOOSER_EDIT_RECT": [
+        100,
+        65,
+        270,
+        85
+      ],
+      "USER_CHOOSER_OK_XY": [
+        95,
+        117
+      ],
+      "USER_CHOOSER_CANCEL_XY": [
+        225,
+        117
+      ],
+      "USER_CHOOSER_NEW_XY": [
+        160,
+        117
+      ],
+      "USER_CHOOSER_SAVE_PASSWORD_RECT": [
+        20,
+        97,
+        270,
+        112
+      ]
+    },
+    "#NwMessageDlg": {
+      "MD_DLG_SIZE": [
+        300,
+        120
+      ],
+      "MD_ICON_POINT": [
+        17,
+        33
+      ],
+      "MD_LEFT_TOP_MARGIN": [
+        73,
+        33
+      ],
+      "MD_RIGHT_BTM_MARGIN": [
+        20,
+        40
+      ],
+      "MD_MAX_BUTTONS": 4,
+      "MD_BUTTON_SIZE": [
+        58,
+        21
+      ],
+      "MD_BTN_H_SPACE_SIZE": [
+        6,
+        0
+      ],
+      "MD_DIST_BOTTOM_2_BTN_SIZE": [
+        0,
+        4
+      ],
+      "MD_CHAT_EDIT_RECT": [
+        5,
+        45,
+        375,
+        119
+      ],
+      "MD_FONT_BAR_POS": [
+        75,
+        130
+      ],
+      "MD_MY_EDIT_RECT": [
+        5,
+        160,
+        375,
+        235
+      ],
+      "MD_SEND_LABEL_POS": [
+        270,
+        246
+      ],
+      "MD_SHOW_EXTRA_BTN_SIZE": [
+        25,
+        19
+      ],
+      "MD_OPTION_BTN_POS": [
+        4,
+        132
+      ],
+      "MD_HISTORY_BTN_POS": [
+        243,
+        2
+      ],
+      "MD_PT_LABEL_ID": [
+        5,
+        17
+      ],
+      "MD_PT_LABEL_FROM": [
+        5,
+        0
+      ],
+      "MD_NICKNAME_LABEL_SIZE": [
+        198,
+        15
+      ],
+      "# File Pusher": "",
+      "FILE_PUSHER_DLG_SIZE": [
+        350,
+        185
+      ],
+      "FILE_PUSHER_SEND_LABEL_POINT": [
+        5,
+        25
+      ],
+      "FILE_PUSHER_NICK_LABEL_POINT": [
+        62,
+        25
+      ],
+      "FILE_PUSHER_PROGRESS_RECT": [
+        5,
+        100,
+        330,
+        120
+      ],
+      "FILE_PUSHER_FILE_LABEL_POINT": [
+        5,
+        70
+      ],
+      "FILE_PUSHER_SIZE_LABEL_POINT": [
+        230,
+        70
+      ],
+      "FILE_PUSHER_KB_LABEL_POINT": [
+        315,
+        70
+      ],
+      "FILE_PUSHER_FILE_PATH_RECT": [
+        35,
+        68,
+        200,
+        88
+      ],
+      "FILE_PUSHER_FILE_SIZE_RECT": [
+        260,
+        68,
+        310,
+        88
+      ],
+      "FILE_PUSHER_GID_LABEL_POINT": [
+        5,
+        43
+      ],
+      "FILE_PUSHER_BUTTON_HISTORY_POINT": [
+        200,
+        23
+      ],
+      "FILE_PUSHER_BUTTON_DETAILS_POINT": [
+        270,
+        23
+      ],
+      "FILE_PUSHER_BUTTON_ABORT_POINT": [
+        210,
+        130
+      ],
+      "FILE_PUSHER_BUTTON_TALK_POINT": [
+        275,
+        130
+      ],
+      "FILE_PUSHER_SEPARATOR_POINT": [
+        4,
+        156
+      ],
+      "FILE_PUSHER_STATUS_LABEL_POINT": [
+        10,
+        158
+      ]
+    },
+    "#Age Selector": {
+      "AGE_ANY_CLR": [
+        213,
+        226,
+        236
+      ],
+      "AGE_WND_SIZE": [
+        190,
+        80
+      ],
+      "AGE_ANY_SIZE": [
+        29,
+        30
+      ],
+      "AGE_OK_SIZE": [
+        59,
+        19
+      ],
+      "AGE_SLIDER_XY": [
+        10,
+        17
+      ],
+      "AGE_OK_XY": [
+        105,
+        65
+      ],
+      "AGE_ANY_XY": [
+        40,
+        65
+      ]
+    },
+    "#Slider": {
+      "SLIDER_BTN_SIZE": [
+        11,
+        22
+      ],
+      "SELECTED_CLR": [
+        248,
+        191,
+        89
+      ],
+      "UNSELECTED_CLR": [
+        0,
+        0,
+        0
+      ],
+      "LINE_BOTTOM_INDENT": 10,
+      "SLIDER_SIZE": [
+        185,
+        40
+      ]
+    },
+    "#Friends list": {
+      "FRIEND_LISTBOX_RECT": [
+        10,
+        15,
+        167,
+        185
+      ],
+      "FRIEND_TREECONTROL_BACKGROUND_COLOR": [
+        92,
+        133,
+        185
+      ],
+      "FRIEND_IMAGE_LIST_PICTURE_WIDTH": 23,
+      "FRIEND_TREECONTROL_UNSELECTED_TEXT_COLOR": [
+        255,
+        255,
+        255
+      ],
+      "FRIEND_TREECONTROL_SELECTED_TEXT_COLOR": [
+        255,
+        255,
+        255
+      ],
+      "FRIEND_TREECONTROL_SELECTED_BACKGROUND_COLOR": [
+        69,
+        95,
+        170
+      ],
+      "FRIEND_TREECONTROL_SHADOW_TEXT_COLOR": [
+        41,
+        56,
+        81
+      ],
+      "FRIEND_GROUP_IMAGE_LIST_PICTURE_WIDTH": 11,
+      "FRIEND_PANEL_MESSAGE_BUT_XY": [
+        7,
+        190
+      ],
+      "FRIEND_PANEL_ADD_FRIEND_BUT_XY": [
+        51,
+        190
+      ],
+      "FRIEND_PANEL_OPTIONS_BUT_XY": [
+        94,
+        190
+      ],
+      "FRIEND_DEVICE_IMAGE_LIST_PICTURE_WIDTH": 16
+    },
+    "#Friend rename dialog": {
+      "FRIEND_RENAME_DLG_SIZE": [
+        250,
+        150
+      ],
+      "FRIEND_RENAME_EDIT_RECT": [
+        100,
+        67,
+        215,
+        91
+      ],
+      "FRIEND_RENAME_OK_XY": [
+        45,
+        110
+      ],
+      "FRIEND_RENAME_CANCEL_XY": [
+        135,
+        110
+      ],
+      "FRIEND_RENAME_CURRENT_NAME_XY": [
+        15,
+        40
+      ],
+      "FRIEND_RENAME_NEW_NAME_XY": [
+        15,
+        70
+      ]
+    },
+    "#Details Dialog": {
+      "DD_SMALL_SIZE": [
+        270,
+        355
+      ],
+      "DD_CAPTION_SIZE": [
+        296,
+        24
+      ],
+      "DD_CLOSE_BTN_SIZE": [
+        14,
+        14
+      ],
+      "DD_CLOSE_BTN_POS": [
+        238,
+        4
+      ],
+      "DD_MINIMIZE_BTN_SIZE": [
+        14,
+        14
+      ],
+      "DD_MINIMIZE_BTN_POS": [
+        222,
+        4
+      ],
+      "DD_FACE_PICTURE_POS": [
+        216,
+        27
+      ],
+      "DD_NICK_NAME_RECT": [
+        21,
+        27,
+        210,
+        49
+      ],
+      "DD_FIRST_LABEL_POS": [
+        21,
+        27
+      ],
+      "DD_TABS_RECT": [
+        10,
+        90,
+        260,
+        320
+      ],
+      "DD_TABS_BUTTON_WIDTH": 75,
+      "DD_LABLES_SIZE": [
+        80,
+        14
+      ],
+      "DD_LABLES_POINT_UPPER_LEFT": [
+        7,
+        2
+      ],
+      "DD_VALUES_SIZE": [
+        152,
+        14
+      ],
+      "DD_VALUES_POINT_UPPER_LEFT": [
+        94,
+        2
+      ],
+      "DD_TAB_BORDER_COLOR1": [
+        57,
+        54,
+        67
+      ],
+      "DD_TAB_BORDER_COLOR2": [
+        54,
+        47,
+        62
+      ],
+      "DD_TAB_BORDER_COLOR3": [
+        41,
+        34,
+        50
+      ],
+      "DD_TAB_BORDER_COLOR4": [
+        157,
+        153,
+        186
+      ],
+      "DD_TAB_NAME_COLOR": [
+        255,
+        255,
+        240
+      ],
+      "DD_LINK_COLOR": [
+        0,
+        108,
+        217
+      ],
+      "DD_INTERESTS_LIST_SIZE": [
+        172,
+        80
+      ],
+      "DD_LANG_LIST_SIZE": [
+        135,
+        70
+      ],
+      "DD_COM_DEVICE_SIZE": [
+        220,
+        65
+      ],
+      "DD_CANCEL_BTN_POS": [
+        135,
+        326
+      ],
+      "DD_TALK_BTN_POS": [
+        201,
+        326
+      ],
+      "DD_USER_SPEECH_EDIT_RECT": [
+        22,
+        158,
+        242,
+        198
+      ],
+      "DD_NAME_COLOR": [
+        213,
+        226,
+        236
+      ],
+      "DD_TITLE_COLOR": [
+        254,
+        254,
+        254
+      ],
+      "DD_LIST_BG_COLOR": [
+        106,
+        144,
+        192
+      ],
+      "DD_LIST_FONT_COLOR": [
+        236,
+        242,
+        246
+      ],
+      "RW_BACK_NEXT_DISABLE_COLOR": [
+        145,
+        150,
+        154
+      ]
+    },
+    "#chatroom size and location": {
+      "CHATROOM_MIN_SIZE": [
+        695,
+        240
+      ],
+      "CHATROOM_DEFAULT_SIZE": [
+        695,
+        240
+      ],
+      "CHATROOM_SEND_EDIT_RECT": [
+        5,
+        201,
+        476,
+        225
+      ],
+      "CHATROOM_LIST_RECT": [
+        545,
+        30,
+        677,
+        225
+      ],
+      "CHATROOM_CHATSPACE_RECT": [
+        5,
+        30,
+        537,
+        167
+      ],
+      "CHATROOM_SELECT_BAR_POS": [
+        182,
+        170
+      ],
+      "CHATROOM_BTN_SPACE": 5,
+      "CHATROOM_SEND_BTN_RECT": [
+        480,
+        202,
+        530,
+        218
+      ],
+      "CHATROOM_Y_DIFF": 3,
+      "CHATROOM_ICON_BTN_SIZE": 25,
+      "CHATROOM_SEND_LIMIT_TEXT": 390,
+      "CHATROOM_LIST_ICON_SIZE": 25,
+      "CHATROOM_LIST_ITEM_HEIGHT": 18,
+      "CHATROOM_OPTIONS_BUTTON_POS": [
+        6,
+        174
+      ],
+      "CHATROOM_ANIM_BUTTON_POS": [
+        74,
+        174
+      ],
+      "#Content tab and browsers": "",
+      "CONTENT_OPEN_BUT_TEXT_COLOR": [
+        255,
+        255,
+        255
+      ],
+      "BROWSER_WND_MIN_SIZE": [
+        100,
+        100
+      ]
+    },
+    "#Preset": {
+      "PRESET_AMOUNT_PRESETS_IN_MENU": 5
+    },
+    "#Preset ( Save_Preset_Dialog)": {
+      "PRESET_SAVE_PRESET_DLG_SIZE": [
+        250,
+        120
+      ],
+      "PRESET_SAVE_PRESET_LABEL_XY": [
+        20,
+        25
+      ],
+      "PRESET_SAVE_PRESET_OK_XY": [
+        45,
+        80
+      ],
+      "PRESET_SAVE_PRESET_CANCEL_XY": [
+        135,
+        80
+      ],
+      "PRESET_SAVE_PRESET_EDIT_RECT": [
+        20,
+        47,
+        215,
+        70
+      ]
+    },
+    "#Preset ( Rename_Preset_Dialog)": {
+      "PRESET_RENAME_DLG_SIZE": [
+        300,
+        150
+      ],
+      "PRESET_RENAME_EDIT_RECT": [
+        150,
+        67,
+        265,
+        87
+      ],
+      "PRESET_RENAME_OK_XY": [
+        65,
+        110
+      ],
+      "PRESET_RENAME_CANCEL_XY": [
+        170,
+        110
+      ],
+      "PRESET_RENAME_CURRENT_NAME_XY": [
+        15,
+        40
+      ],
+      "PRESET_RENAME_NEW_NAME_XY": [
+        15,
+        70
+      ]
+    },
+    "#Preset( Preset Manager Dialog )": {
+      "PRESET_MANAGER_DLG_SIZE": [
+        400,
+        320
+      ],
+      "PRESET_MANAGER_LISTBOX_RECT": [
+        6,
+        24,
+        382,
+        184
+      ],
+      "PRESET_MANAGER_RENAME_XY": [
+        6,
+        282
+      ],
+      "PRESET_MANAGER_REMOVE_XY": [
+        76,
+        282
+      ],
+      "PRESET_MANAGER_ACTIVATE_XY": [
+        146,
+        282
+      ],
+      "PRESET_MANAGER_CLOSE_XY": [
+        324,
+        282
+      ],
+      "PRESET_MANAGER_LISTBOX_BACKGROUND_COLOR": [
+        127,
+        153,
+        170
+      ],
+      "PRESET_MANAGER_LISTBOX_UNSELECTED_TEXT_COLOR": [
+        237,
+        251,
+        251
+      ],
+      "PRESET_MANAGER_LISTBOX_SELECTED_TEXT_COLOR": [
+        255,
+        255,
+        255
+      ],
+      "PRESET_MANAGER_LISTBOX_SELECTED_BACKGROUND_COLOR": [
+        19,
+        111,
+        162
+      ],
+      "PRESET_MANAGER_LISTBOX_PRESET_OFFSET": 120,
+      "PRESET_MANAGER_LABEL_DATA_POINT_XY": [
+        6,
+        178
+      ],
+      "PRESET_MANAGER_LABEL_RECT": [
+        6,
+        194,
+        382,
+        275
+      ],
+      "PRESET_MANAGER_LABEL_TEXT_COLOR": [
+        237,
+        251,
+        251
+      ],
+      "PRESET_MANAGER_LABEL_BACKGROUND_COLOR": [
+        127,
+        153,
+        170
+      ]
+    },
+    "#Change Skin Dialog": {
+      "CSKIN_DLG_SIZE": [
+        237,
+        245
+      ],
+      "CSKIN_OK_XY": [
+        160,
+        210
+      ],
+      "CSKIN_CANCEL_XY": [
+        95,
+        210
+      ],
+      "CSKIN_LIST_RECT": [
+        5,
+        45,
+        220,
+        170
+      ],
+      "CSKIN_LABEL_XY": [
+        5,
+        25
+      ],
+      "CSKIN_CURR_LABEL_XY": [
+        5,
+        155
+      ],
+      "CSKIN_NEXT_LABEL_XY": [
+        5,
+        170
+      ],
+      "CSKIN_LINK_XY": [
+        5,
+        188
+      ],
+      "# History": "",
+      "HISTORY_WINDOW_SIZE": [
+        410,
+        370
+      ],
+      "HISTORY_LIST_RECT": [
+        10,
+        40,
+        390,
+        210
+      ],
+      "HISTORY_MESSAGE_RECT": [
+        10,
+        205,
+        390,
+        325
+      ],
+      "HISTORY_CLOSE_BUTTON_XY": [
+        331,
+        330
+      ],
+      "HISTORY_REMOVE_BUTTON_XY": [
+        10,
+        330
+      ],
+      "HISTORY_REMOVE_ALL_BUTTON_XY": [
+        77,
+        330
+      ],
+      "HISTORY_EVENTS_BMP_WIDTH": 43,
+      "HISTORY_LIST_BMP_SPACING": 5,
+      "HISTORY_LIST_BMP_TEXT_SPACING": 10
+    },
+    "# Recent Contacts window": {
+      "RCONTACT_WINDOW_SIZE": [
+        230,
+        230
+      ],
+      "RCONTACT_LIST_RECT": [
+        6,
+        25,
+        210,
+        190
+      ],
+      "RCONTACT_CLOSE_BUTTON_XY": [
+        152,
+        195
+      ]
+    },
+    "#About Dialog": {
+      "ABOUT_DLG_SIZE": [
+        425,
+        500
+      ]
+    },
+    "# convert other IM Buddies dialog": {
+      "AOL_BUDDIES_DLG_SIZE": [
+        350,
+        230
+      ],
+      "AOL_BUDDIES_DLG_AVI_POS": [
+        10,
+        30
+      ],
+      "AOL_BUDDIES_DLG_INTRO_RECT": [
+        65,
+        30,
+        325,
+        165
+      ],
+      "AOL_BUDDIES_DLG_CANCEL_RECT": [
+        195,
+        190,
+        245,
+        210
+      ],
+      "AOL_BUDDIES_DLG_CONV_BUDD_RECT": [
+        265,
+        190,
+        325,
+        210
+      ],
+      "AOL_BUDDIES_DLG_FILETEXT_RECT": [
+        10,
+        160,
+        60,
+        180
+      ],
+      "AOL_BUDDIES_DLG_EDIT_RECT": [
+        60,
+        160,
+        290,
+        180
+      ],
+      "AOL_BUDDIES_DLG_OPEN_FILE_RECT": [
+        300,
+        161,
+        323,
+        178
+      ]
+    },
+    "# Check Box Don't show me again": {
+      "CHECK_BOX_DONT_SHOW_ME_AGAIN_TOP_MARGIN": 5,
+      "CHECK_BOX_DONT_SHOW_ME_AGAIN_BOTTOM_MARGIN": 10
+    },
+    "# Friend window border colors": {
+      "FRIEND_WINDOW_BORDER_PEN1_COLOR": [
+        26,
+        44,
+        54
+      ],
+      "FRIEND_WINDOW_BORDER_PEN2_COLOR": [
+        115,
+        149,
+        170
+      ],
+      "FRIEND_WINDOW_BORDER_PEN3_COLOR": [
+        36,
+        56,
+        75
+      ],
+      "FRIEND_WINDOW_BORDER_PEN4_COLOR": [
+        77,
+        113,
+        147
+      ],
+      "FRIEND_WINDOW_BORDER_PEN5_COLOR": [
+        45,
+        73,
+        102
+      ],
+      "FRIEND_WINDOW_BORDER_PEN6_COLOR": [
+        78,
+        112,
+        148
+      ],
+      "FRIEND_WINDOW_BORDER_PEN7_COLOR": [
+        60,
+        96,
+        132
+      ],
+      "FRIEND_WINDOW_BORDER_PEN9_COLOR": [
+        63,
+        80,
+        113
+      ],
+      "FRIEND_WINDOW_BORDER_PEN10_COLOR": [
+        64,
+        99,
+        139
+      ]
+    },
+    "# Friend window caption colors": {
+      "FRIEND_WINDOW_CAPTION_PEN1_COLOR": [
+        64,
+        99,
+        139
+      ],
+      "FRIEND_WINDOW_CAPTION_PEN2_COLOR": [
+        62,
+        91,
+        126
+      ],
+      "FRIEND_WINDOW_CAPTION_PEN3_COLOR": [
+        58,
+        74,
+        107
+      ],
+      "FRIEND_WINDOW_CAPTION_PEN4_COLOR": [
+        58,
+        74,
+        107
+      ]
+    },
+    "#Friend Window": {
+      "OFFSET_BUTTON_FROM_BOTTOM_BITMAP": 7,
+      "OFFSET_FRIEND_PANEL_IN_LEFT_RIGHT_BITMAPS": 4,
+      "OFFSET_FRIEND_PANEL_IN_BOTTOM_BITMAPS": 2
+    },
+    "#Special searches": {
+      "SPECIAL_SEARCH_SIZE": [
+        431,
+        330
+      ],
+      "SPECIAL_SEARCH_LONG_SIZE": [
+        431,
+        450
+      ],
+      "SPECIAL_SEARCH_CLOSE_BTN_POINT": [
+        255,
+        294
+      ],
+      "SPECIAL_SEARCH_SEARCH_BTN_POINT": [
+        315,
+        294
+      ],
+      "SPECIAL_SEARCH_LIST_RECT": [
+        5,
+        300,
+        415,
+        400
+      ],
+      "SPECIAL_SEARCH_NICK_NAME_EDIT_RECT": [
+        100,
+        130,
+        255,
+        150
+      ],
+      "SPECIAL_SEARCH_FIRST_NAME_EDIT_RECT": [
+        100,
+        160,
+        190,
+        180
+      ],
+      "SPECIAL_SEARCH_LAST_NAME_EDIT_RECT": [
+        300,
+        160,
+        405,
+        180
+      ],
+      "SPECIAL_SEARCH_EMAIL_EDIT_RECT": [
+        100,
+        190,
+        405,
+        210
+      ],
+      "SPECIAL_SEARCH_ID_EDIT_RECT": [
+        100,
+        251,
+        290,
+        271
+      ],
+      "SPECIAL_SEARCH_ANIM_POS": [
+        375,
+        283
+      ],
+      "SPECIAL_SEARCH_NICK_NAME_LABEL_RECT": [
+        12,
+        135,
+        99,
+        150
+      ],
+      "SPECIAL_SEARCH_FIRST_NAME_LABEL_RECT": [
+        12,
+        165,
+        99,
+        180
+      ],
+      "SPECIAL_SEARCH_LAST_NAME_LABEL_RECT": [
+        210,
+        165,
+        277,
+        180
+      ],
+      "SPECIAL_SEARCH_EMAIL_LABEL_RECT": [
+        12,
+        195,
+        99,
+        210
+      ],
+      "SPECIAL_SEARCH_ID_LABEL_RECT": [
+        12,
+        255,
+        99,
+        272
+      ],
+      "SPECIAL_SEARCHS_INTRO_LABEL_RECT": [
+        5,
+        27,
+        415,
+        90
+      ],
+      "SPECIAL_SEARCH_LINE1_COLOR": [
+        128,
+        128,
+        128
+      ],
+      "SPECIAL_SEARCH_LINE2_COLOR": [
+        241,
+        245,
+        248
+      ],
+      "SPECIAL_SEARCH_HEADER_TEXT_COLOR": [
+        200,
+        201,
+        201
+      ],
+      "SPECIAL_SEARCH_HEADER_BG_COLOR": [
+        78,
+        86,
+        92
+      ],
+      "SPECIAL_SEARCH_MORE_BTN_POINT": [
+        5,
+        294
+      ],
+      "SPECIAL_SEARCH_NETWORK_COMBO_RECT": [
+        300,
+        100,
+        405,
+        120
+      ],
+      "SPECIAL_SEARCH_NETWORK_INTRO_RECT": [
+        12,
+        94,
+        295,
+        125
+      ],
+      "SPECIAL_SEARCH_BIG_FRAME": [
+        4,
+        92,
+        415,
+        240
+      ],
+      "SPECIAL_SEARCH_SMALL_FRAME": [
+        4,
+        245,
+        415,
+        280
+      ]
+    },
+    "#default groups dialog": {
+      "DEF_GROUPS_DLG_SIZE": [
+        430,
+        400
+      ],
+      "DEF_GROUPS_MIN_DLG_SIZE": [
+        320,
+        190
+      ],
+      "DEF_GROUPS_LIST_RECT": [
+        10,
+        85,
+        410,
+        350
+      ],
+      "DEF_GROUPS_CLOSE_BTN_POS": [
+        310,
+        366
+      ],
+      "DEF_GROUPS_MORE_BTN_POS": [
+        10,
+        366
+      ],
+      "DEF_GROUPS_ANIM_POS": [
+        370,
+        353
+      ],
+      "#FireWall dialog": "",
+      "FIREWALL_INTRO_RECT": [
+        10,
+        25,
+        370,
+        70
+      ],
+      "FIREWALL_CONN_TYPE_POS": [
+        20,
+        55
+      ],
+      "FIREWALL_CONN_TYPE_YOFFSET": 18,
+      "FIREWALL_WIZ_SIZE": [
+        400,
+        320
+      ],
+      "FIREWALL_DLG_SOCKS_POS": [
+        20,
+        145
+      ],
+      "FIREWALL_DLG_SOCKS_EDIT_RECT": [
+        200,
+        143,
+        370,
+        163
+      ],
+      "FIREWALL_DLG_SOCKS_YOFFSET": 20,
+      "FIREWALL_FINISH_BTN_POS": [
+        310,
+        280
+      ],
+      "FIREWALL_LINE1_Y": 132,
+      "FIREWALL_LINE2_Y": 241,
+      "FIREWALL_LINE_MARGIN": 20,
+      "FIREWALL_LINE1_COLOR": [
+        128,
+        128,
+        128
+      ],
+      "FIREWALL_LINE2_COLOR": [
+        241,
+        245,
+        248
+      ],
+      "FIREWALL_CONN_TYPE_EXPLAIN_RECT": [
+        135,
+        55,
+        375,
+        125
+      ],
+      "FIREWALL_TIMEOUT_COMBO_POS": [
+        165,
+        263
+      ],
+      "FIREWALL_TIMEOUT_COMBO_SIZE": [
+        50,
+        20
+      ],
+      "FIREWALL_TIMEOUT_INTRO_POS": [
+        20,
+        263
+      ]
+    },
+    "#Proxy dialog": {
+      "PROXY_DLG_SIZE": [
+        331,
+        195
+      ],
+      "PROXY_DLG_FINISH_BTN_POS": [
+        240,
+        160
+      ],
+      "PROXY_DLG_USING_PROXY_CHK_RECT": [
+        20,
+        25,
+        300,
+        40
+      ],
+      "PROXY_DLG_PROXY_ADDRESS_RECT": [
+        110,
+        50,
+        300,
+        70
+      ],
+      "PROXY_DLG_PROXY_PORT_RECT": [
+        110,
+        75,
+        300,
+        95
+      ],
+      "PROXY_DLG_PROXY_NAME_RECT": [
+        110,
+        100,
+        300,
+        120
+      ],
+      "PROXY_DLG_PROXY_PASSWORD_RECT": [
+        110,
+        125,
+        300,
+        145
+      ]
+    },
+    "# E-Mail Account Dailog": {
+      "EMAIL_ACCOUNT_DLG_SIZE": [
+        360,
+        340
+      ],
+      "EMAIL_ACCOUNT_OK_XY": [
+        240,
+        305
+      ],
+      "EMAIL_ACCOUNT_CANCEL_XY": [
+        176,
+        305
+      ],
+      "EMAIL_ACCOUNT_ANIM_XY": [
+        302,
+        294
+      ],
+      "EMAIL_ACCOUNT_REMOVE_ACCOUNT_BTN_RECT": [
+        5,
+        305,
+        85,
+        336
+      ],
+      "EMAIL_ACCOUNT_HEAD_LABEL_RECT": [
+        5,
+        20,
+        335,
+        110
+      ],
+      "EMAIL_ACCOUNT_LABELS_TOP_LEFT": [
+        10,
+        77
+      ],
+      "EMAIL_ACCOUNT_LABELS_SIZE": [
+        120,
+        23
+      ],
+      "EMAIL_ACCOUNT_VALUES_TOP_LEFT": [
+        135,
+        77
+      ],
+      "EMAIL_ACCOUNT_VALUES_SIZE": [
+        200,
+        23
+      ],
+      "EMAIL_ACCOUNT_INTERVAL_LABEL_RECT": [
+        10,
+        250,
+        320,
+        270
+      ],
+      "EMAIL_ACCOUNT_INTERVAL_COMBOBOX_RECT": [
+        300,
+        250,
+        340,
+        265
+      ]
+    },
+    "#New Mail Items Dlg": {
+      "NEW_MAIL_ITEMS_DLG_MINIMUM_SIZE": [
+        350,
+        160
+      ],
+      "NEW_MAIL_ITEMS_DLG_SIZE": [
+        380,
+        180
+      ],
+      "NEW_MAIL_ITEMS_LIST_SIZE": [
+        350,
+        110
+      ],
+      "NEW_MAIL_ITEMS_LIST_LOCATION": [
+        10,
+        30
+      ],
+      "NEW_MAIL_ITEMS_CLOSE_LOCATION": [
+        303,
+        145
+      ],
+      "NEW_MAIL_ITEMS_OPEN_MAIL_LOCATION": [
+        220,
+        145
+      ]
+    },
+    "# New e-mail dialog": {
+      "NEW_MAIL_DLG_SIZE": [
+        600,
+        250
+      ],
+      "NEW_MAIL_DLG_MINIMUM_SIZE": [
+        550,
+        150
+      ],
+      "NEW_MAIL_LIST_SIZE": [
+        565,
+        160
+      ],
+      "NEW_MAIL_LIST_LOCATION": [
+        10,
+        45
+      ],
+      "NEW_MAIL_CLOSE_LOCATION": [
+        518,
+        210
+      ],
+      "NEW_MAIL_DETAILS_LOCATION": [
+        454,
+        210
+      ],
+      "NEW_MAIL_OPEN_MAIL_LOCATION": [
+        368,
+        210
+      ],
+      "EMAIL_TITLES_LABEL_LOCATION": [
+        10,
+        25
+      ]
+    },
+    "# more message dialog": {
+      "NOMD_DLG_SIZE": [
+        396,
+        310
+      ],
+      "NOMD_OPTIONS_BUTTON_RECT": [
+        11,
+        156,
+        74,
+        176
+      ],
+      "NOMD_RESIZE_LINE_COLOR1": [
+        0,
+        0,
+        0
+      ],
+      "NOMD_RESIZE_LINE_COLOR2": [
+        128,
+        128,
+        128
+      ],
+      "NOMD_RESIZE_LINE_COLOR3": [
+        192,
+        192,
+        192
+      ],
+      "NOMD_RESIZE_LINE_COLOR4": [
+        255,
+        255,
+        255
+      ]
+    },
+    "# Incoming Server Message": {
+      "IUM_DEFAULT_WINDOW_SIZE": [
+        300,
+        400
+      ],
+      "IUM_MIN_WINDOW_SIZE": [
+        300,
+        200
+      ]
+    },
+    "#Wing Browser": {
+      "WING_BROWSER_RECT": [
+        12,
+        6,
+        320,
+        288
+      ],
+      "CHANNEL_ITEM_SIZE": [
+        145,
+        25
+      ],
+      "CHANNELS_WING_SIZE": [
+        328,
+        318
+      ],
+      "CHANNEL_PANNEL_OPTION_BUT_SIZE": [
+        91,
+        15
+      ],
+      "CHANNEL_WING_IN_OUT_BTN_SIZE": [
+        35,
+        13
+      ],
+      "CHANNEL_WING_REFRESH_BTN_SIZE": [
+        35,
+        13
+      ],
+      "CHANNEL_SCROLL_VIEW_RECT": [
+        10,
+        34,
+        173,
+        182
+      ],
+      "CHANNEL_CONTAINER_RECT": [
+        1,
+        4,
+        167,
+        175
+      ],
+      "CHANNEL_PANNEL_OPTION_BUT_XY": [
+        42,
+        194
+      ],
+      "CHANNEL_WING_OPEN_BUT_XY": [
+        20,
+        295
+      ],
+      "CHANNEL_WING_REFRESH_BUT_XY": [
+        65,
+        295
+      ]
+    },
+    "#Representative": {
+      "REP_DETAILS_BROWSER_RECT": [
+        7,
+        26,
+        262,
+        322
+      ],
+      "REP_TICKER_WND_SIZE": [
+        300,
+        32
+      ]
+    },
+    "#Friend add or insert dialog": {
+      "FRIEND_ADD_INSERT_DLG_SIZE": [
+        250,
+        120
+      ],
+      "FRIEND_ADD_INSERT_EDIT_RECT": [
+        100,
+        36,
+        218,
+        61
+      ],
+      "FRIEND_ADD_INSERT_SEND_XY": [
+        60,
+        84
+      ],
+      "FRIEND_ADD_INSERT_CANCEL_XY": [
+        127,
+        84
+      ],
+      "FRIEND_ADD_INSERT_GROUP_NAME_LABEL_XY": [
+        15,
+        40
+      ],
+      "FRIEND_ADD_INSERT_GROUP_MAILMAN_XY": [
+        195,
+        73
+      ]
+    },
+    "#Ticker window": {
+      "TICKER_WND_SIZE": [
+        222,
+        32
+      ],
+      "TICKER_BORDER_COLOR1": [
+        177,
+        192,
+        222
+      ],
+      "TICKER_BORDER_COLOR2": [
+        133,
+        164,
+        203
+      ],
+      "TICKER_BORDER_COLOR3": [
+        65,
+        93,
+        130
+      ],
+      "TICKER_BORDER_COLOR4": [
+        23,
+        33,
+        46
+      ],
+      "TICKER_BACKGROUND_COLOR": [
+        92,
+        133,
+        185
+      ],
+      "ANIM_TICKER_BORDER_COLOR1": [
+        29,
+        42,
+        59
+      ],
+      "ANIM_TICKER_BORDER_COLOR2": [
+        186,
+        203,
+        225
+      ],
+      "TICKER_BG_COLOR": [
+        70,
+        101,
+        141
+      ],
+      "TICKER_TEXT_COLOR": [
+        255,
+        255,
+        255
+      ]
+    },
+    "# Enter Password Dialog": {
+      "EPD_DLG_SIZE": [
+        300,
+        180
+      ],
+      "EPD_INTRO_LABEL_RECT": [
+        20,
+        14,
+        270,
+        117
+      ],
+      "EPD_OK_BUT_POS": [
+        160,
+        142
+      ],
+      "EPD_CANCEL_BUT_POS": [
+        225,
+        142
+      ],
+      "EPD_SAVE_PASSWORD_PERMANENTLY_LABEL_RECT": [
+        20,
+        145,
+        270,
+        155
+      ],
+      "EPD_PASSWORD_EDIT_RECT": [
+        70,
+        110,
+        222,
+        130
+      ]
+    },
+    "#Scroll control": {
+      "SCROLL_POSITION_BOX_UPPER_LOWER_HEIGHT": 7,
+      "SCROLL_ARROW_HEIGHT": 18,
+      "SCROLL_FIXED_WIDTH": 16
+    },
+    "#Friend Ticker": {
+      "FRIEND_TICKER_SIZE": [
+        123,
+        40
+      ],
+      "FRIEND_TICKER_LINE_1": [
+        117,
+        160,
+        207
+      ],
+      "FRIEND_TICKER_LINE_2": [
+        39,
+        56,
+        78
+      ],
+      "FRIEND_TICKER_LINE_3": [
+        65,
+        93,
+        130
+      ],
+      "FRIEND_TICKER_LINE_1_FIRST_POINT": [
+        30,
+        18
+      ],
+      "FRIEND_TICKER_LINE_1_SECOND_POINT": [
+        97,
+        18
+      ],
+      "FRIEND_TICKER_PICTURE_POINT_X": 5,
+      "FRIEND_TICKER_NICKNAME_RECT": [
+        25,
+        0,
+        100,
+        15
+      ],
+      "FRIEND_TICKER_NICKNAME_COLOR": [
+        255,
+        255,
+        255
+      ],
+      "FRIEND_TICKER_STATUS_RECT": [
+        25,
+        22,
+        100,
+        34
+      ],
+      "FRIEND_TICKER_STATUS_COLOR": [
+        255,
+        255,
+        255
+      ]
+    },
+    "#Friends legend": {
+      "LEGEND_FRIEND_INNER_BORDER_OFFSET": 5,
+      "LEGEND_FRIEND_BETWEEN_LINES_GAP": 2,
+      "LEGEND_FRIEND_WINDOW_WIDTH": 190,
+      "LEGEND_FRIEND_LEFT_PICTURE_OFFSET": 5,
+      "LEGEND_FRIEND_TEXT_COLOR": [
+        0,
+        0,
+        0
+      ]
+    },
+    "#Version update dialog": {
+      "VERSION_UPD_DLG_SIZE": [
+        335,
+        165
+      ],
+      "VERSION_UPD_LABEL_RECT": [
+        20,
+        30,
+        310,
+        90
+      ],
+      "VERSION_UPD_LINK_URL_RECT": [
+        20,
+        90,
+        310,
+        115
+      ],
+      "VERSION_UPD_UPGRADE_BTN_POS": [
+        185,
+        125
+      ],
+      "VERSION_UPD_CANCEL_BTN_POS": [
+        250,
+        125
+      ],
+      "VERSION_UPD_PROGRESS_PT": [
+        20,
+        140
+      ],
+      "VERSION_UPD_PROGRESS_LABEL_PT": [
+        20,
+        120
+      ],
+      "VERSION_UPD_WHILE_UPGRADING_SIZE_ADDITION": [
+        0,
+        45
+      ],
+      "VERSION_UPD_PROGRESS_RANGE": 270
+    },
+    "#Add friend dialog": {
+      "ADD_FRIEND_DLG_SIZE": [
+        350,
+        220
+      ],
+      "ADD_FRIEND_LABEL_ADD_XY": [
+        5,
+        30
+      ],
+      "ADD_FRIEND_LABEL_NAME_XY": [
+        170,
+        30
+      ],
+      "ADD_FRIEND_LABEL_TO_GROUP_XY": [
+        5,
+        60
+      ],
+      "ADD_FRIEND_GROUPS_EDIT_RECT": [
+        5,
+        105,
+        333,
+        165
+      ],
+      "ADD_FRIEND_CANCEL_XY": [
+        230,
+        170
+      ],
+      "ADD_FRIEND_SEND_XY": [
+        170,
+        170
+      ],
+      "ADD_FRIEND_GROUP_MAILMAN_XY": [
+        294,
+        170
+      ],
+      "ADD_FRIEND_EDIT_FRIEND_SIZE": [
+        120,
+        20
+      ],
+      "ADD_FRIEND_LABEL_REQUEST_TEXT_XY": [
+        5,
+        85
+      ],
+      "#Friend request dialog": "",
+      "FRIEND_REQUEST_DLG_SIZE": [
+        300,
+        220
+      ],
+      "FRIEND_REQUEST_FROM_LABEL_RECT": [
+        10,
+        19,
+        220,
+        37
+      ],
+      "FRIEND_REQUEST_EDIT_RECT": [
+        10,
+        120,
+        282,
+        170
+      ],
+      "FRIEND_REQUEST_ACCESS_BTN_POS": [
+        65,
+        185
+      ],
+      "FRIEND_REQUEST_INTRO_SIZE": [
+        275,
+        60
+      ],
+      "FRIEND_REQUEST_DETAILS_BTN_POS": [
+        220,
+        22
+      ],
+      "#Anonymous call request dialog": "",
+      "AC_DLG_SIZE": [
+        300,
+        236
+      ],
+      "AC_INTRO_LABEL_RECT": [
+        10,
+        22,
+        282,
+        120
+      ],
+      "AC_SEND_BTN_POS": [
+        180,
+        202
+      ],
+      "AC_ANIM_POS": [
+        245,
+        190
+      ],
+      "AC_MSG_EDIT_RECT": [
+        10,
+        125,
+        282,
+        185
+      ],
+      "#Update password dialog": "",
+      "UPD_PASSW_DLG_SIZE": [
+        300,
+        180
+      ],
+      "UPD_PASSW_OLD_LABEL_XY": [
+        15,
+        30
+      ],
+      "UPD_PASSW_OLD_EDIT_RECT": [
+        130,
+        30,
+        265,
+        50
+      ],
+      "UPD_PASSW_OFFSET": [
+        0,
+        30
+      ],
+      "UPD_PASSW_CANCEL_XY": [
+        105,
+        136
+      ],
+      "UPD_PASSW_OK_XY": [
+        170,
+        136
+      ],
+      "UPD_PASSW_MAILMAN_XY": [
+        235,
+        125
+      ]
+    },
+    "#provisioning pages": {
+      "UPD_DETAILS_PAGE_SIZE": [
+        328,
+        542
+      ],
+      "UPD_COMM_DEVICES_PAGE_SIZE": [
+        540,
+        190
+      ],
+      "UPD_IM_ACCOUNTS_PAGE_SIZE": [
+        515,
+        300
+      ],
+      "REGISTRATION_PAGE_SIZE": [
+        430,
+        510
+      ],
+      "ACCESS_LIST_DLG_MIN_SIZE": [
+        490,
+        400
+      ],
+      "IGNORE_LIST_LIST_SIZE": [
+        485,
+        400
+      ],
+      "PROV_WAIT_FRAME_WIDTH": 40,
+      "PROV_WAIT_RATE": 130,
+      "MODIFY_GROUP_SIZE": [
+        500,
+        520
+      ],
+      "REJECT_LIST_DLG_MIN_SIZE": [
+        350,
+        350
+      ],
+      "ADD_MEMBER_TO_GROUP_SIZE": [
+        660,
+        300
+      ]
+    },
+    "#Join chat dialog": {
+      "JOIN_CHAT_DLG_SIZE": [
+        300,
+        150
+      ],
+      "JOIN_BTN_POS": [
+        188,
+        115
+      ],
+      "JOIN_MAILMAN_POS": [
+        248,
+        105
+      ],
+      "JOIN_CHAT_INTRO_POS": [
+        10,
+        27
+      ]
+    },
+    "#Create new chat group dialog": {
+      "CREATE_CHAT_GROUP_DLG_SIZE": [
+        300,
+        335
+      ],
+      "CREATE_CHAT_GROUP_MAILMAN_POS": [
+        246,
+        290
+      ],
+      "CREATE_CHAT_GROUP_LINK_POS": [
+        10,
+        270
+      ],
+      "CREATE_CHAT_GROUP_CHECKBOX_POS": [
+        10,
+        252
+      ],
+      "CREATE_CHAT_GROUP_EDIT_POS": [
+        82,
+        65
+      ]
+    },
+    "#GROUP INFO DLG": {
+      "GROUP_INFO_SIZE": [
+        300,
+        190
+      ],
+      "GROUP_INFO_OK_BTN_POS": [
+        223,
+        157
+      ],
+      "GROUP_INFO_DESC_EDIT_RECT": [
+        120,
+        115,
+        280,
+        153
+      ],
+      "GROUP_INFO_TOP_LABEL_POS": [
+        10,
+        54
+      ],
+      "GROUP_INFO_TOP_VAL_LABEL_POS": [
+        120,
+        54
+      ],
+      "GROUP_INFO_ID_LABEL_RECT": [
+        35,
+        26,
+        280,
+        54
+      ]
+    },
+    "#Chat private message dlg": {
+      "CHAT_PRIVATE_MSG_SIZE": [
+        300,
+        140
+      ],
+      "CHAT_PRIVATE_MSG_TO_POS": [
+        10,
+        25
+      ],
+      "CHAT_PRIVATE_MSG_EDIT_RECT": [
+        10,
+        50,
+        280,
+        100
+      ],
+      "CHAT_PRIVATE_MSG_BTN_POS": [
+        225,
+        105
+      ]
+    },
+    "#Search chat group dialog": {
+      "SEARCH_CHAT_MIN_SIZE": [
+        250,
+        345
+      ],
+      "SEARCH_CHAT_DLG_SIZE": [
+        400,
+        300
+      ],
+      "SEARCH_CHAT_LONG_ADDITION_LEN": 200,
+      "SEARCH_CHAT_INTRO_LABEL_RECT": [
+        10,
+        27,
+        380,
+        90
+      ],
+      "SEARCH_CHAT_ANIM_POS": [
+        341,
+        252
+      ],
+      "SEARCH_CHAT_SEARCH_BTN_POS": [
+        281,
+        264
+      ],
+      "SEARCH_CHAT_CLOSE_BTN_POS": [
+        221,
+        264
+      ],
+      "SEARCH_CHAT_LIST_RECT": [
+        10,
+        260,
+        380,
+        450
+      ],
+      "SEARCH_CHAT_TOP_EDIT_RECT": [
+        100,
+        110,
+        380,
+        130
+      ],
+      "SEARCH_CHAT_TOP_LABEL_RECT": [
+        10,
+        115,
+        99,
+        130
+      ],
+      "SEARCH_CHAT_MORE_BTN_POS": [
+        10,
+        264
+      ]
+    },
+    "#Kick dialog": {
+      "KICK_DLG_SIZE": [
+        320,
+        120
+      ],
+      "KICK_DLG_INTRO_RECT": [
+        10,
+        25,
+        300,
+        60
+      ],
+      "KICK_DLG_YES_BTN_POS": [
+        240,
+        85
+      ]
+    },
+    "#Access rights dialog": {
+      "ACCESS_DLG_SIZE": [
+        280,
+        280
+      ],
+      "ACCESS_DLG_RADIO_POS": [
+        10,
+        100
+      ],
+      "ACCESS_DLG_INTRO_SIZE": [
+        250,
+        60
+      ],
+      "ACCESS_DLG_INTRO_POS": [
+        10,
+        30
+      ],
+      "ACCESS_DLG_BTN_POS": [
+        200,
+        245
+      ]
+    }
+  }
+}

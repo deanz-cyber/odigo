@@ -1,0 +1,157 @@
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+import { randomUUID } from 'node:crypto';
+import { after, before, test } from 'node:test';
+import { post, register, startTestServer } from './server.mjs';
+
+let server;
+let alice;
+let bob;
+before(async () => {
+    server = await startTestServer();
+    alice = await register(server.base, 'Alice');
+    bob = await register(server.base, 'Bob');
+});
+after(async () => { await server?.close(); });
+
+test('Classic and Mobile entry points serve independently', async () => {
+    const landing = await fetch(server.base + '/');
+    assert.match(await landing.text(), /Open Odigo Classic/);
+    const classic = await fetch(server.base + '/classic/');
+    assert.equal(classic.status, 200);
+    const classicContent = await classic.text();
+    assert.match(classicContent, /odigo-classic\.css/);
+    assert.doesNotMatch(classicContent, /\/mobile\/app\.js/);
+    const redirect = await fetch(server.base + '/mobile', { redirect: 'manual' });
+    assert.equal(redirect.status, 308);
+    assert.equal(redirect.headers.get('location'), '/mobile/');
+    const mobile = await fetch(server.base + '/mobile/');
+    assert.match(await mobile.text(), /\/mobile\/app\.js/);
+    for (const asset of ['app.js', 'index.css', 'sprites.png', 'wordmark.png', 'icon-192.png', 'icon-512.png']) {
+        assert.equal((await fetch(server.base + '/mobile/' + asset)).status, 200, asset);
+    }
+});
+
+test('Visibility, status, mood and intention use the existing profile and Radar API', async () => {
+    await post(server.base, 'sync', {}, bob.token);
+    let result = await post(server.base, 'mobile/presence', {
+        visibility: 2, status: 'Odsutan', mood: 'Happy', intention: 'Professional',
+    }, bob.token);
+    assert.equal(result.status, 200);
+    const profile = await result.json();
+    assert.equal(profile.visibility, 2);
+    assert.equal(profile.status, 'Odsutan');
+    assert.equal(profile.mood, 'Happy');
+    assert.equal(profile.intention, 'Professional');
+    result = await post(server.base, 'radar', { includeDemo: false }, alice.token);
+    assert.deepEqual(await result.json(), []);
+    await post(server.base, 'mobile/presence', { visibility: 1 }, bob.token);
+    result = await post(server.base, 'radar', { includeDemo: false, intention: 'Professional' }, alice.token);
+    assert.deepEqual((await result.json()).map(person => person.id), [bob.id]);
+    result = await post(server.base, 'radar', { includeDemo: false, site: 'radio.example' }, alice.token);
+    assert.deepEqual(await result.json(), []);
+    result = await post(server.base, 'radar', {}, alice.token);
+    assert.equal((await result.json()).filter(person => person.demo).length, 4);
+});
+
+test('Saved contacts are account-scoped, idempotent and respect hidden status', async () => {
+    const route = 'mobile/contacts';
+    assert.equal((await post(server.base, route)).status, 401);
+    assert.equal((await post(server.base, route, { peer: alice.id, saved: true }, alice.token)).status, 400);
+    assert.equal((await post(server.base, route, { peer: 'demo-1', saved: true }, alice.token)).status, 400);
+    for (const saved of [true, true]) {
+        const rows = await (await post(server.base, route, { peer: bob.id, saved }, alice.token)).json();
+        assert.deepEqual(rows.map(row => row.id), [bob.id]);
+    }
+    assert.deepEqual(await (await post(server.base, route, {}, bob.token)).json(), []);
+    await post(server.base, 'mobile/presence', { visibility: 2 }, bob.token);
+    const [hidden] = await (await post(server.base, route, {}, alice.token)).json();
+    assert.equal(hidden.status, 'Van mreže');
+    assert.deepEqual(await (await post(server.base, route, { peer: bob.id, saved: false }, alice.token)).json(), []);
+});
+
+test('Long polling observes direct messages, retries are idempotent, read state persists', async () => {
+    const { revision } = await (await post(server.base, 'updates', { after: null }, bob.token)).json();
+    const pending = post(server.base, 'updates', { after: revision }, bob.token);
+    const id = randomUUID();
+    for (let retry = 0; retry < 2; retry++) {
+        const response = await post(server.base, 'messages', { to: bob.id, text: 'Hello\nhttps://example.test/', requestId: id }, alice.token);
+        assert.equal(response.status, 201);
+    }
+    assert.ok((await (await pending).json()).revision > revision);
+    const { messages } = await (await post(server.base, 'history', { peer: alice.id }, bob.token)).json();
+    assert.equal(messages.length, 1);
+    assert.equal(messages[0].text, 'Hello\nhttps://example.test/');
+    assert.equal((await (await post(server.base, 'sync', {}, bob.token)).json()).unread[0].count, 1);
+    await post(server.base, 'read', { peer: alice.id, through: messages[0].id }, bob.token);
+    assert.deepEqual((await (await post(server.base, 'sync', {}, bob.token)).json()).unread, []);
+});
+
+test('Contact groups are private, persist between sessions, and preserve contacts on deletion', async () => {
+    const route = 'mobile/groups';
+    assert.equal((await post(server.base, route)).status, 401);
+    await post(server.base, 'mobile/contacts', { peer: bob.id, saved: true }, alice.token);
+    let response = await post(server.base, route, { action: 'create', name: ' Studio ' }, alice.token);
+    assert.equal(response.status, 200);
+    const [group] = await response.json();
+    assert.equal(group.name, 'Studio');
+    assert.equal((await post(server.base, route, { action: 'create', name: 'STUDIO' }, alice.token)).status, 409);
+    assert.equal((await post(server.base, route, { action: 'rename', id: group.id, name: 'Other' }, bob.token)).status, 404);
+    const assign = { action: 'membership', id: group.id, peer: bob.id, member: true };
+    assert.equal((await post(server.base, route, assign, bob.token)).status, 404);
+    assert.equal((await post(server.base, route, { ...assign, peer: randomUUID() }, alice.token)).status, 404);
+    const revision = (await (await post(server.base, 'updates', { after: null }, alice.token)).json()).revision;
+    const pending = post(server.base, 'updates', { after: revision }, alice.token);
+    const assigned = await (await post(server.base, route, assign, alice.token)).json();
+    assert.deepEqual(assigned[0].members, [bob.id]);
+    assert.ok((await (await pending).json()).revision > revision);
+    assert.deepEqual((await (await post(server.base, route, {}, bob.token)).json()), []);
+    const session = await (await post(server.base, 'login', { email: alice.email, password: 'StudioTest-1234' })).json();
+    const groups = await (await post(server.base, route, {}, session.token)).json();
+    assert.deepEqual(groups, assigned);
+    await post(server.base, 'mobile/contacts', { peer: bob.id, saved: false }, alice.token);
+    const removed = await (await post(server.base, route, {}, alice.token)).json();
+    assert.deepEqual(removed[0].members, []);
+    await post(server.base, 'mobile/contacts', { peer: bob.id, saved: true }, alice.token);
+    await post(server.base, route, assign, alice.token);
+    assert.deepEqual(await (await post(server.base, route, { action: 'remove', id: group.id }, alice.token)).json(), []);
+    assert.deepEqual((await (await post(server.base, 'mobile/contacts', {}, alice.token)).json()).map(person => person.id), [bob.id]);
+});
+
+
+test('Presence belongs to a valid session, respects visibility and ends after the last session closes', async () => {
+    const viewer = await register(server.base, 'Presence viewer');
+    const peer = await register(server.base, 'Presence peer');
+    const db = new DatabaseSync(server.database);
+    const radar = async () => (await post(server.base, 'radar', { includeDemo: false }, viewer.token)).json();
+    const containsPeer = rows => rows.some(person => person.id === peer.id);
+    const ageSession = age => db.prepare('UPDATE sessions SET last_used = ? WHERE owner_id = ?')
+        .run(Date.now() - age, peer.id);
+    try {
+        assert.equal(containsPeer(await radar()), true);
+        await post(server.base, 'sync', {}, peer.token);
+        ageSession(180_000);
+        db.prepare('UPDATE profiles SET last_seen = ? WHERE id = ?').run(Date.now() - 180_000, peer.id);
+        assert.equal(containsPeer(await radar()), true);
+        await post(server.base, 'mobile/presence', { visibility: 2 }, peer.token);
+        assert.equal(containsPeer(await radar()), false);
+        await post(server.base, 'mobile/presence', { visibility: 1, status: 'Van mreže' }, peer.token);
+        assert.equal(containsPeer(await radar()), false);
+        await post(server.base, 'mobile/presence', { status: 'Na sastanku' }, peer.token);
+        assert.equal((await radar()).find(person => person.id === peer.id).status, 'Na sastanku');
+
+        const second = await (await post(server.base, 'login', { email: peer.email, password: 'StudioTest-1234' })).json();
+        await post(server.base, 'logout', {}, peer.token);
+        assert.equal(containsPeer(await radar()), true);
+        await post(server.base, 'logout', {}, second.token);
+        assert.equal(containsPeer(await radar()), false);
+
+        const expired = await (await post(server.base, 'login', { email: peer.email, password: 'StudioTest-1234' })).json();
+        ageSession(31 * 60_000);
+        db.prepare('UPDATE profiles SET last_seen = ? WHERE id = ?').run(Date.now(), peer.id);
+        assert.equal(containsPeer(await radar()), false);
+        assert.equal((await post(server.base, 'updates', { after: null }, expired.token)).status, 401);
+    } finally {
+        db.close();
+    }
+});

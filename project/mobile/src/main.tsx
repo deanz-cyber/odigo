@@ -1,0 +1,704 @@
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { createRoot } from 'react-dom/client';
+import { avatarGalleries, avatarGalleryIndex, defaultAvatarId } from '../../radar-avatars.mjs';
+import { startOdigoSound, useOdigoSounds } from './sounds';
+import { connectRadarRealtime } from '../../radar-realtime.mjs';
+import { Communication, Conversation } from './communication';
+import { ApiError, errorText, filterLabels, filterOptions, intentions, isNative, label, moods, rememberedSession, request,
+    savedSession, saveSession, statuses, topics, visibilities, type Account, type Option, type Payload,
+    type Person, type Request, type Snapshot, type History, type Message, type ContactGroup } from './model';
+import { Avatar, Icon, Modal, PersonRow, RadarFace, radarPageSize, Select, Sprite, StatusDot } from './visuals';
+import './style.css';
+
+const nav = [['Contacts', 'contact'], ['Discover', 'radar'],
+    ['Channels', 'channels'], ['Trending', 'trending']] as const;
+type View = typeof nav[number][0];
+type Panel = 'filters' | 'profile' | 'details' | 'inbox' | 'conversation' | 'compose' | 'add' | 'avatars' | 'edit-profile' | 'contact-group' | null;
+type Criteria = Record<string, string>;
+type PresenceItem = { key: 'status' | 'visibility' | 'mood' | 'intention'; title: string; row: number; options: Option[] };
+const presence: PresenceItem[] = [
+    { key: 'status', title: 'Status', row: 0, options: statuses },
+    { key: 'visibility', title: 'Discovery visibility', row: 20, options: visibilities },
+    { key: 'mood', title: 'Mood', row: 40, options: moods },
+    { key: 'intention', title: 'Intention', row: 60, options: intentions },
+];
+const themes: Option[] = [
+    ['steel', 'Metallic Blue'], ['retro', 'Retro Blue'], ['green', 'Green'], ['compact', 'Compact'],
+];
+const mobileFilters = Object.entries(filterLabels).filter(([key]) => key !== 'site');
+const channelIcons: Record<string, string> = { Muzika: '♫', Internet: '⌨', Igre: '♟', 'Druženje': '♧' };
+const empty: Snapshot = { people: [], messages: [], unread: [], archived: [], historyBefore: null };
+
+function discoveryPreferences(owner: string): { criteria: Criteria; topics: string[] } {
+    try {
+        const saved = JSON.parse(localStorage.getItem('odigo-discovery:' + owner) ?? 'null');
+        const criteria = Object.fromEntries(mobileFilters.flatMap(([key]) => {
+            const value = saved?.criteria?.[key];
+            return filterOptions(key as keyof typeof filterLabels).some(([option]) => option === value) ? [[key, value]] : [];
+        }));
+        return { criteria, topics: topics.filter(topic => Array.isArray(saved?.topics) && saved.topics.includes(topic)) };
+    } catch { return { criteria: {}, topics: [] }; }
+}
+
+function Brand() {
+    return <img className="brand" src={import.meta.env.BASE_URL + 'wordmark.png'} alt="Odigo" />;
+}
+function Login({ enter }: { enter: (profile: Account, remember: boolean) => void }) {
+    const [register, setRegister] = useState(false);
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState('');
+    async function submit(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault();
+        if (busy) return;
+        const data = Object.fromEntries(new FormData(event.currentTarget));
+        const remember = !register && data.remember === 'on';
+        setBusy(true); setError('');
+        try { enter(await request<Account>(register ? 'register' : 'login', { ...data, remember }), remember); }
+        catch (err) {
+            setError(err instanceof ApiError && err.status === 401 ? 'Incorrect email or password.' : errorText(err));
+        } finally { setBusy(false); }
+    }
+    return <main className="shell login">
+        <Brand />
+        <form className="login-panel panel" onSubmit={submit}>
+            <h1>{register ? 'Create Account' : 'Sign In'}</h1>
+            {register && <label>Display name<input name="name" required maxLength={32} autoComplete="nickname" /></label>}
+            {register && <label>Gender<select name="gender" defaultValue=""><option value="">Not specified</option>
+                {filterOptions('gender').map(([value, text]) => <option key={value} value={value}>{text}</option>)}</select></label>}
+            <label>Email<input name="email" required type="email" autoComplete="email" maxLength={254} /></label>
+            <label>Password<input name="password" required type="password" minLength={register ? 8 : undefined}
+                maxLength={128} autoComplete={register ? 'new-password' : 'current-password'} /></label>
+            {!register && <label className="check"><input name="remember" type="checkbox" /> Remember me</label>}
+            {error && <p role="alert">{error}</p>}
+            <button className="metal-button wide" disabled={busy}>{register ? 'Create Account' : 'Sign In'}</button>
+            <button className="text-button" type="button" onClick={() => { setRegister(!register); setError(''); }} disabled={busy}>
+                {register ? 'Use an existing account' : 'Create an account'}
+            </button>
+        </form>
+    </main>;
+}
+
+function useLive(api: Request) {
+    const [snapshot, setSnapshot] = useState(empty);
+    const [contacts, replaceContacts] = useState<Person[]>([]);
+    const [contactGroups, replaceGroups] = useState<ContactGroup[]>([]);
+    const groupVersion = useRef(0);
+    const setContactGroups = (rows: ContactGroup[]) => { groupVersion.current++; replaceGroups(rows); };
+    const contactsVersion = useRef(0);
+    const setContacts = (rows: Person[]) => { contactsVersion.current++; replaceContacts(rows); };
+    const [online, setOnline] = useState<boolean | null>(null);
+    const trigger = useRef<() => void>(() => {});
+    const refresh = useCallback(() => trigger.current(), []);
+    useEffect(() => {
+        const controller = new AbortController();
+        let running = false;
+        let queued = false;
+        async function poll() {
+            if (controller.signal.aborted) return;
+            if (running) { queued = true; return; }
+            running = true;
+            const version = contactsVersion.current;
+            const groupRevision = groupVersion.current;
+            try {
+                const current = await api<Snapshot>('sync', {}, controller.signal);
+                const [saved, groups] = await Promise.all([
+                    api<Person[]>('mobile/contacts', {}, controller.signal),
+                    api<ContactGroup[]>('mobile/groups', {}, controller.signal),
+                ]);
+                if (controller.signal.aborted) return;
+                setSnapshot(current);
+                if (version === contactsVersion.current) replaceContacts(saved);
+                if (groupRevision === groupVersion.current) replaceGroups(groups);
+                setOnline(true);
+            } catch {
+                if (!controller.signal.aborted) setOnline(false);
+            } finally {
+                running = false;
+                if (queued) { queued = false; void poll(); }
+            }
+        }
+        trigger.current = () => { void poll(); };
+        const realtime = connectRadarRealtime({
+            updates: (after: number | null, signal: AbortSignal) => api('updates', { after }, signal),
+            changed: trigger.current,
+            connection: (connected: boolean) => { if (!connected) setOnline(false); },
+        });
+        const timer = window.setInterval(trigger.current, 12000);
+        window.addEventListener('online', trigger.current);
+        document.addEventListener('visibilitychange', trigger.current);
+        void poll();
+        return () => {
+            controller.abort(); realtime.close(); clearInterval(timer);
+            window.removeEventListener('online', trigger.current);
+            document.removeEventListener('visibilitychange', trigger.current);
+        };
+    }, [api]);
+    return { snapshot, contacts, setContacts, contactGroups, setContactGroups, online, refresh };
+}
+
+function App({ account, updateAccount, signOut, restoreSession }: { account: Account;
+    updateAccount: (profile: Account) => void; signOut: () => void; restoreSession: () => void }) {
+    const token = account.token;
+    const api = useCallback<Request>(async (endpoint, data, signal) => {
+        try { return await request(endpoint, data, token, signal); }
+        catch (err) {
+            if (err instanceof ApiError && err.status === 401) restoreSession();
+            throw err;
+        }
+    }, [token, restoreSession]);
+    const { snapshot, contacts, setContacts, contactGroups, setContactGroups, online, refresh } = useLive(api);
+    const [view, setView] = useState<View>('Discover');
+    const [panel, setPanel] = useState<Panel>(null);
+    const [chatDetails, setChatDetails] = useState(false);
+    const [presenceMenu, setPresenceMenu] = useState<PresenceItem | null>(null);
+    const [selected, setSelected] = useState<Person | undefined>();
+    const [groups, setGroups] = useState(false);
+    const [criteria, setCriteria] = useState<Criteria>(() => discoveryPreferences(account.id).criteria);
+    const [trending, setTrending] = useState<Criteria>({});
+    const [editingGroupId, setEditingGroupId] = useState<string>();
+    const [groupName, setGroupName] = useState('');
+    const [confirmGroupDelete, setConfirmGroupDelete] = useState(false);
+    const [theme, setTheme] = useState(() => {
+        const saved = localStorage.getItem('odigo-mobile-theme') ?? 'steel';
+        return themes.some(([key]) => key === saved) ? saved : 'steel';
+    });
+    const [draft, setDraft] = useState<Criteria>({});
+    const [selectedTopics, setSelectedTopics] = useState<string[]>(() => discoveryPreferences(account.id).topics);
+    const [draftTopics, setDraftTopics] = useState<string[]>([]);
+    const [profileDraft, setProfileDraft] = useState<Criteria>({});
+    const [contactSearch, setContactSearch] = useState('');
+    const [showDemo, setShowDemo] = useState(localStorage.getItem('odigo-mobile-demo') !== 'off');
+    const [gallery, setGallery] = useState(0);
+    const [showArchive, setShowArchive] = useState(false);
+    const [archiveOverrides, setArchiveOverrides] = useState<Record<string, boolean>>({});
+    const [olderMessages, setOlderMessages] = useState<Message[]>([]);
+    const [historyBefore, setHistoryBefore] = useState<number | null>();
+    const { enabled: sound, toggle: toggleSound, sounds } = useOdigoSounds();
+    const [results, setResults] = useState<Person[] | null>(null);
+    const [page, setPage] = useState(0);
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState('');
+    const requestCount = useRef(0);
+    const firstNotification = useRef<number | null>(null);
+    const people = snapshot.people.filter(person => person.id !== account.id && !person.demo);
+    const unreadCount = snapshot.unread.reduce((sum, item) => sum + item.count, 0);
+    const unreadLatest = Math.max(0, ...snapshot.unread.map(item => item.latestId));
+    const latest = snapshot.messages.at(-1)?.id ?? 0;
+    const close = () => { setChatDetails(false); setPanel(null); setError(''); };
+    const closeDetails = () => {
+        if (chatDetails) { setChatDetails(false); setError(''); }
+        else close();
+    };
+    const open = (next: Panel, person?: Person) => {
+        setChatDetails(false); setSelected(person); setPanel(next); setError('');
+        if (next === 'avatars') setGallery(avatarGalleryIndex(account.avatar_id ?? defaultAvatarId(account.id)));
+        if (next === 'edit-profile') {
+            const fields = account as unknown as Record<string, unknown>;
+            setProfileDraft(Object.fromEntries(['topic', ...mobileFilters.map(([key]) => key)].map(key =>
+                [key, typeof fields[key] === 'string' ? fields[key] : ''])));
+        }
+        if (next === 'filters') { setDraft(criteria); setDraftTopics(selectedTopics); }
+    };
+    useEffect(() => {
+        localStorage.setItem('odigo-discovery:' + account.id, JSON.stringify({ criteria, topics: selectedTopics }));
+    }, [account.id, criteria, selectedTopics]);
+    useEffect(() => {
+        document.documentElement.dataset.odigoTheme = theme;
+        localStorage.setItem('odigo-mobile-theme', theme);
+        return () => { delete document.documentElement.dataset.odigoTheme; };
+    }, [theme]);
+    const editingGroup = contactGroups.find(group => group.id === editingGroupId);
+    function editGroup(group?: ContactGroup) {
+        setEditingGroupId(group?.id); setGroupName(group?.name ?? ''); setConfirmGroupDelete(false); open('contact-group');
+    }
+    async function changeGroup(data: Payload) {
+        if (busy) return;
+        setBusy(true); setError('');
+        try {
+            const updated = await api<ContactGroup[]>('mobile/groups', data);
+            setContactGroups(updated);
+            if (data.action !== 'membership') close();
+            refresh();
+        } catch (err) { setError(errorText(err)); }
+        finally { setBusy(false); }
+    }
+    const presenceValue = (item: PresenceItem) => String(account[item.key] || item.options[0][0]);
+    const avatarPerson = (person: Person) => people.find(row => row.id === person.id) ?? person;
+    const currentPeer = selected && avatarPerson(selected);
+    const selectedSaved = selected && contacts.some(person => person.id === selected.id);
+
+    useEffect(() => {
+        if (online !== true) return;
+        if (firstNotification.current !== null && unreadLatest > firstNotification.current) {
+            void sounds.play('MsgArrived');
+        }
+        firstNotification.current = Math.max(firstNotification.current ?? 0, unreadLatest);
+    }, [online, sounds, unreadLatest]);
+
+    function switchView(next: View) {
+        if (view !== next) {
+            requestCount.current++;
+            sounds.stop('GoRadar');
+            sounds.stop('GoEnd');
+            setView(next); setResults(null); setPage(0); setBusy(false); setError('');
+        }
+    }
+    async function scan(kind: View, selection = criteria, searchTopics = selectedTopics) {
+        const sequence = ++requestCount.current;
+        setBusy(true); setError(''); setResults(null);
+        sounds.stop('GoEnd');
+        void sounds.play('GoRadar');
+        const minimumSweep = new Promise(resolve => window.setTimeout(resolve, 1350));
+        const { topic, ...rest } = selection;
+        const query = { ...rest, topics: kind === 'Trending' ? (topic ? [topic] : []) : searchTopics };
+        try {
+            const [rows] = await Promise.all([api<Person[]>('radar', { ...query, includeDemo: showDemo }), minimumSweep]);
+            if (sequence !== requestCount.current) return;
+            setResults(rows); setPage(0);
+            sounds.stop('GoRadar');
+            void sounds.play('GoEnd');
+        } catch (err) {
+            if (sequence === requestCount.current) setError(errorText(err));
+        } finally {
+            if (sequence === requestCount.current) { sounds.stop('GoRadar'); setBusy(false); }
+        }
+    }
+    async function changePresence(item: PresenceItem, value: string) {
+        if (busy) return;
+        setBusy(true); setError('');
+        try {
+            const profile = await api<Account>('mobile/presence', { [item.key]: item.key === 'visibility' ? Number(value) : value });
+            updateAccount({ ...profile, token }); setPresenceMenu(null); refresh();
+        } catch (err) { setError(errorText(err)); }
+        finally { setBusy(false); }
+    }
+    async function changeContact(person: Person) {
+        if (busy) return;
+        setBusy(true); setError('');
+        try {
+            setContacts(await api<Person[]>('mobile/contacts', { peer: person.id, saved: !selectedSaved }));
+            refresh();
+        } catch (err) { setError(errorText(err)); }
+        finally { setBusy(false); }
+    }
+    async function saveProfile(event: FormEvent) {
+        event.preventDefault();
+        if (busy) return;
+        setBusy(true); setError('');
+        try {
+            const profile = await api<Account>('mobile/presence', profileDraft);
+            updateAccount({ ...profile, token }); open('profile'); refresh();
+        } catch (err) { setError(errorText(err)); }
+        finally { setBusy(false); }
+    }
+    async function saveAvatar(avatar_id: number | null) {
+        if (busy) return;
+        setBusy(true); setError('');
+        try {
+            const profile = await api<Account>('presence', { avatar_id });
+            updateAccount({ ...profile, token }); open('profile'); refresh();
+        } catch (err) { setError(errorText(err)); }
+        finally { setBusy(false); }
+    }
+    const archived = new Set(snapshot.archived);
+    for (const [peer, saved] of Object.entries(archiveOverrides)) {
+        if (saved) archived.add(peer); else archived.delete(peer);
+    }
+    useEffect(() => {
+        setArchiveOverrides(current => {
+            const pending = Object.entries(current).filter(([peer, saved]) => snapshot.archived.includes(peer) !== saved);
+            return pending.length === Object.keys(current).length ? current : Object.fromEntries(pending);
+        });
+    }, [snapshot.archived]);
+    async function archiveConversation(person: Person) {
+        if (busy) return;
+        const next = !archived.has(person.id);
+        setBusy(true); setError('');
+        try {
+            await api('archive', { peer: person.id, archived: next });
+            setArchiveOverrides(current => ({ ...current, [person.id]: next }));
+            refresh();
+        } catch (err) { setError(errorText(err)); }
+        finally { setBusy(false); }
+    }
+    const inboxCursor = historyBefore === undefined ? snapshot.historyBefore : historyBefore;
+    async function loadOlderConversations() {
+        if (!inboxCursor || busy) return;
+        setBusy(true); setError('');
+        try {
+            const history = await api<History>('history', { before: inboxCursor });
+            setOlderMessages(rows => [...history.messages, ...rows]);
+            setHistoryBefore(history.historyBefore);
+        } catch (err) { setError(errorText(err)); }
+        finally { setBusy(false); }
+    }
+    const inbox = new Map<string, Person>();
+    for (const row of [...olderMessages, ...snapshot.messages].reverse()) {
+        const sent = row.from === account.id;
+        const id = sent ? row.to : row.from;
+        if (!inbox.has(id)) inbox.set(id, {
+            id, name: sent ? row.toName : row.fromName, avatar_id: sent ? row.toAvatar : row.fromAvatar,
+            status: 'Van mreže', demo: id.startsWith('demo-'),
+        });
+    }
+    for (const row of snapshot.unread) {
+        if (!inbox.has(row.peer)) inbox.set(row.peer, { id: row.peer, name: row.name, avatar_id: null,
+            status: 'Van mreže', demo: row.peer.startsWith('demo-') });
+    }
+    const inboxRows = [...inbox.values()].filter(person => archived.has(person.id) === showArchive);
+    const recipients = [...new Map([...inbox.values(), ...contacts, ...people].map(person => [person.id, person])).values()]
+        .filter(person => !person.demo);
+
+    const filtered = selectedTopics.length > 0 || Object.values(criteria).some(Boolean);
+    const visiblePeers = snapshot.people.filter(person => person.id !== account.id && (!person.demo || showDemo));
+    const visiblePeerIds = new Set(visiblePeers.map(person => person.id));
+    const available = busy ? [] : !filtered ? visiblePeers : (results ?? [])
+        .filter(person => online !== true || visiblePeerIds.has(person.id));
+    const maxPages = Math.max(1, Math.ceil(available.length / radarPageSize));
+    const activePage = Math.min(page, maxPages - 1);
+    const dots = available.slice(activePage * radarPageSize, (activePage + 1) * radarPageSize).map(avatarPerson);
+    const topicOptions: Option[] = topics.map(topic => [topic, label(topic)]);
+    function summary(key: string, fallback: string) { return label(criteria[key]) || fallback; }
+    const topicsSummary = selectedTopics.map(value => label(value)).join(', ') || 'All Topics';
+    const applyFilters = () => {
+        setCriteria(draft); setSelectedTopics(draftTopics); void sounds.play('WingOpen');
+        close(); void scan('Discover', draft, draftTopics);
+    };
+    const term = contactSearch.trim().toLocaleLowerCase();
+    const match = (person: Person) => [person.name, label(person.mood), label(person.topic)]
+        .some(value => value.toLocaleLowerCase().includes(term));
+    const matchingContacts = contacts.filter(match);
+    const rankedTopics = (source: Person[]) => topicOptions.map(([topic, name]) => ({
+        topic, name, count: source.filter(person => person.topic === topic && !person.demo).length,
+    })).sort((a, b) => b.count - a.count);
+    const channelTopics = rankedTopics(people);
+    const hotTopics = rankedTopics(results ?? people).filter(topic => topic.count > 0);
+    const channelSearch = (topic: string) => {
+        switchView('Discover'); setSelectedTopics([topic]); setCriteria({});
+        void scan('Discover', {}, [topic]);
+    };
+    const matchingPeople = snapshot.people.filter(person =>
+        person.id !== account.id && (!person.demo || showDemo) &&
+        !contacts.some(contact => contact.id === person.id) && match(person));
+
+
+    return <main className="shell">
+        <header className="topbar"><Brand /><div className="header-actions">
+            {view === 'Discover' && <button className="icon-button" data-wing aria-label="Search Filters"
+                title="Search Filters" onClick={() => open('filters')}>
+                <Icon name="filter" />
+            </button>}
+            <button className="icon-button" data-sound-toggle aria-label="Sound effects" aria-pressed={sound}
+                title={sound ? 'Mute sound effects' : 'Enable sound effects'} onClick={toggleSound}>
+                <Icon name={sound ? 'sound' : 'muted'} />
+            </button>
+            <button className="icon-button" onClick={() => open('inbox')} aria-label={unreadCount ? `Messages, ${unreadCount} unread` : 'Messages'}>
+                <Icon name="mail" />{unreadCount > 0 && <span className="badge">{Math.min(unreadCount, 99)}</span>}</button>
+            <button className="icon-button" aria-label="Profile and preferences" onClick={() => open('profile')}>
+                <Icon name="profile" /></button>
+        </div></header>
+        <div className="presence" aria-label="Personal Presence">
+            {presence.map(item => {
+                const value = presenceValue(item);
+                const index = item.options.findIndex(([key]) => key === value);
+                const text = item.options[index]?.[1] ?? label(value);
+                return <button key={item.key} aria-label={`${item.title}: ${text}`}
+                    onClick={() => { setPresenceMenu(item); setError(''); }}>
+                    <Sprite row={item.row} frame={Math.max(0, index)} size={29} />
+                    <span>{text}</span>
+                </button>;
+            })}
+        </div>
+        {online === false && <p className="notice" role="status">Reconnecting…</p>}
+        <section className={`page page-${view.toLowerCase()}`}>
+            {view === 'Contacts' && <>
+                <h1>Contact List</h1>
+                <div className="contact-tabs"><div className="segments">
+                    <button aria-pressed={!groups} onClick={() => setGroups(false)}>Contacts</button>
+                    <button aria-pressed={groups} onClick={() => setGroups(true)}>Groups</button>
+                </div><button className="icon-button" aria-label={groups ? "Create group" : "Add contact"} onClick={() => groups ? editGroup() : open('add')}><Icon name="add" /></button></div>
+                {!groups && <input type="search" aria-label="Find a person"
+                    placeholder="Name, mood or topic" value={contactSearch} onChange={event => setContactSearch(event.target.value)} />}
+                {!groups ? <section className="panel contact-panel" aria-label="Friends">
+                    <h2>▾ &nbsp; Friends ({contacts.length})</h2>
+                    {matchingContacts.map(person => <PersonRow key={person.id} person={person} open={() => open('conversation', person)} />)}
+                    {!matchingContacts.length && <p className="empty">{term ? 'No saved contacts match.' : 'Add a contact from Friends Finder or Radar.'}</p>}
+                </section> : <section className="panel"><h2>Groups</h2>
+                    {contactGroups.map(group => {
+                        const members = contacts.filter(person => group.members.includes(person.id));
+                        return <details className="contact-group" key={group.id}>
+                            <summary>{group.name} ({members.length})</summary>
+                            {members.map(person => <PersonRow key={person.id} person={person}
+                                open={() => open('conversation', person)} />)}
+                            <button className="metal-button" onClick={() => editGroup(group)}>Edit {group.name}</button>
+                        </details>;
+                    })}
+                    {!contactGroups.length && <p className="empty">Create a group to organize your saved contacts.</p>}
+                </section>}
+                {!groups && <section className="panel"><h2>Online People</h2>
+                    {matchingPeople.map(person => <PersonRow key={person.id} person={person} open={() => open('conversation', person)} />)}
+                    {!matchingPeople.length && <p className="empty">No matching people.</p>}
+                </section>}
+            </>}
+            {view === 'Discover' && <>
+                <h1>Discover</h1>
+                <p className="subtitle">{topicsSummary}</p>
+                <RadarFace people={dots} scanning={busy} select={person => open('conversation', person)} />
+                <div className="go-line">
+                    {maxPages > 1 && <button className="metal-button" aria-label="Previous results" disabled={activePage === 0}
+                        onClick={() => setPage(activePage - 1)}>‹</button>}
+                    <button className="metal-button go" disabled={busy} onClick={() => void scan(view)}>GO</button>
+                    {maxPages > 1 && <button className="metal-button" aria-label="Next results" disabled={activePage === maxPages - 1}
+                        onClick={() => setPage(activePage + 1)}>›</button>}
+                </div>
+                <button data-wing className="panel criteria" onClick={() => open('filters')}>
+                    <span>Topics: {topicsSummary}</span><span>Age range: {summary('age', 'Any')}</span>
+                    <span>Gender: {summary('gender', 'Any')}</span><span>Region: {summary('region', 'World')}</span>
+                    <span>Language: {summary('language', 'Any')}</span>
+                </button>
+                {!busy && !results && filtered && <p className="result-note">Press GO to apply saved filters.</p>}
+                {!busy && (results || (online && !filtered)) && available.length === 0 &&
+                    <p className="result-note" role="status">No matching people.</p>}
+                {maxPages > 1 && <p className="result-note" role="status">Page {activePage + 1} of {maxPages}</p>}
+            </>}
+            {view === 'Channels' && <>
+                <h1>Content Channels</h1><p className="subtitle">All Channels</p>
+                <div className="channel-list">
+                    {channelTopics.map(({ topic, name, count }) =>
+                        <button key={topic} className="metal-button channel-row" onClick={() => channelSearch(topic)}>
+                            <span aria-hidden="true">{channelIcons[topic]}</span><strong>{name}</strong><small>{count} online ›</small>
+                        </button>)}
+                </div>
+                <button className="metal-button wide" onClick={() => switchView('Discover')}>Browse All Topics</button>
+            </>}
+            {view === 'Trending' && <>
+                <h1>What's Hot Now</h1><p className="subtitle">All Topics</p>
+                <div className="panel trending-controls">
+                    <label>Topic <Select aria="Topic" options={topicOptions} any="All Topics" value={trending.topic ?? ''}
+                        onChange={topic => setTrending({ ...trending, topic })} /></label>
+                    {(['language', 'region', 'age', 'gender'] as const).map(key => <label key={key}>{filterLabels[key]}
+                        <Select aria={filterLabels[key]} options={filterOptions(key)} any={key === 'region' ? 'World' : 'Any'}
+                            value={trending[key] ?? ''} onChange={value => setTrending({ ...trending, [key]: value })} />
+                    </label>)}
+                    <button className="metal-button go" disabled={busy} onClick={() => void scan('Trending', trending)}>GO</button>
+                </div>
+                <section className="panel"><h2>Hot Now</h2>
+                    {hotTopics.map(({ topic, name, count }) =>
+                        <button key={topic} className="person-row" onClick={() => channelSearch(topic)}>
+                            <strong>{name}</strong><span className="row-arrow">{count} online ›</span>
+                        </button>)}
+                    {hotTopics.length === 0 && <p className="empty">No matching online activity.</p>}
+                    {results?.filter(person => !person.demo).map(person => <PersonRow key={person.id} person={person}
+                        open={() => open('conversation', person)} />)}
+                </section>
+            </>}
+            {!panel && !presenceMenu && error && <p role="alert" className="notice">{error}</p>}
+        </section>
+        <nav className="navigation" aria-label="Main navigation">
+            {nav.map(([name, icon]) => <button key={name} aria-current={view === name ? 'page' : undefined}
+                onClick={() => switchView(name)}><Icon name={icon} /><span>{name}</span></button>)}
+        </nav>
+
+        {presenceMenu && <Modal title={presenceMenu.title} close={() => setPresenceMenu(null)}>
+            <div className="dialog-body presence-options">
+                {presenceMenu.options.map(([value, text], index) => <button key={value} className="person-row" disabled={busy}
+                    aria-pressed={presenceValue(presenceMenu) === value} onClick={() => void changePresence(presenceMenu, value)}>
+                    <Sprite row={presenceMenu.row} frame={index} />{text}
+                </button>)}
+                {error && <p role="alert">{error}</p>}
+            </div>
+        </Modal>}
+        {panel === 'filters' && <Modal title="Search Filters" close={() => { void sounds.play('WingOpen'); close(); }}>
+            <div className="dialog-body filter-dialog">
+                <fieldset className="topic-choices">
+                    <legend>Topics</legend>
+                    <label><input type="checkbox" checked={!draftTopics.length} onChange={() => setDraftTopics([])} />All Topics</label>
+                    {topicOptions.map(([value, title]) => <label key={value}>
+                        <input type="checkbox" checked={draftTopics.includes(value)} onChange={event => setDraftTopics(values =>
+                            event.target.checked ? [...values, value] : values.filter(item => item !== value))} />{title}
+                    </label>)}
+                </fieldset>
+                {mobileFilters.map(([key, title]) => <label key={key}>{title}
+                    <Select aria={title} options={filterOptions(key as keyof typeof filterLabels)} value={draft[key] ?? ''}
+                        any={key === 'region' ? 'World' : 'Any'}
+                        onChange={value => setDraft({ ...draft, [key]: value })} />
+                </label>)}
+                <div className="dialog-actions"><button className="metal-button" onClick={() => { setDraft({}); setDraftTopics([]); }}>Reset</button>
+                    <button className="metal-button" onClick={applyFilters}>GO</button></div>
+            </div>
+        </Modal>}
+        {panel === 'profile' && <Modal title="Preferences" close={close}>
+            <div className="dialog-body">
+                <div className="person-row"><Avatar person={account} /><strong>{account.name}</strong></div>
+                <div className="dialog-actions">
+                    <button className="metal-button" onClick={() => open('avatars')}>Choose Avatar</button>
+                    <button className="metal-button" onClick={() => open('edit-profile')}>Edit Profile</button>
+                </div>
+                <label className="theme-choice">Mobile theme
+                    <Select aria="Mobile theme" value={theme} options={themes} onChange={setTheme} />
+                </label>
+                <a className="classic-link" href="/">Open Classic (Serbian)</a>
+                <label className="check"><input data-sound-toggle type="checkbox" checked={sound} onChange={toggleSound} /> Sound effects</label>
+                <label className="check"><input type="checkbox" checked={showDemo} onChange={event => {
+                    setShowDemo(event.target.checked); setResults(null); setPage(0);
+                    localStorage.setItem('odigo-mobile-demo', event.target.checked ? 'on' : 'off');
+                }} /> Include labeled demo profiles in Discover</label>
+                {error && <p role="alert">{error}</p>}
+                <button className="metal-button wide" disabled={busy} onClick={async () => {
+                    setBusy(true);
+                    try {
+                        await api('logout');
+                        sessionStorage.removeItem('radar-session');
+                        signOut();
+                    } catch (err) { setError(errorText(err)); }
+                    finally { setBusy(false); }
+                }}>Sign Out</button>
+            </div>
+        </Modal>}
+        {panel === 'contact-group' && <Modal title={editingGroupId ? 'Edit Group' : 'Create Group'} close={close}>
+            <div className="dialog-body group-editor">
+                {(!editingGroupId || editingGroup) && <form onSubmit={event => {
+                    event.preventDefault();
+                    void changeGroup({ action: editingGroup ? 'rename' : 'create', id: editingGroup?.id, name: groupName });
+                }}>
+                    <label>Group name<input required maxLength={40} value={groupName}
+                        onChange={event => setGroupName(event.target.value)} /></label>
+                    <button className="metal-button" disabled={busy || !groupName.trim()}>Save Group</button>
+                </form>}
+                {editingGroup && <>
+                    <fieldset><legend>Members</legend>
+                        {contacts.map(person => <label key={person.id} className="check">
+                            <input type="checkbox" checked={editingGroup.members.includes(person.id)} disabled={busy}
+                                onChange={event => void changeGroup({ action: 'membership', id: editingGroup.id,
+                                    peer: person.id, member: event.target.checked })} />
+                            {person.name}
+                        </label>)}
+                        {!contacts.length && <p>Add a contact before assigning group members.</p>}
+                    </fieldset>
+                    {confirmGroupDelete ? <div>
+                        <p>Your contacts will remain in Friends.</p>
+                        <button className="metal-button" disabled={busy}
+                            onClick={() => void changeGroup({ action: 'remove', id: editingGroup.id })}>Confirm Delete Group</button>
+                    </div> : <button className="metal-button" onClick={() => setConfirmGroupDelete(true)}>Delete Group</button>}
+                </>}
+                {editingGroupId && !editingGroup && <p>This group is no longer available.</p>}
+                {error && <p role="alert">{error}</p>}
+            </div>
+        </Modal>}
+        {panel === 'edit-profile' && <Modal title="Edit Profile" close={() => open('profile')}>
+            <form className="dialog-body filter-dialog" onSubmit={saveProfile}>
+                <label>My Topic <Select aria="My Topic" options={topicOptions} value={profileDraft.topic ?? ''}
+                    onChange={topic => setProfileDraft({ ...profileDraft, topic })} /></label>
+                {mobileFilters.map(([key, title]) => <label key={key}>{title}
+                    <Select aria={title} options={filterOptions(key as keyof typeof filterLabels)} value={profileDraft[key] ?? ''}
+                        any={['mood', 'status'].includes(key) ? undefined : 'Not specified'}
+                        onChange={value => setProfileDraft({ ...profileDraft, [key]: value })} />
+                </label>)}
+                <button className="metal-button" disabled={busy}>Save Profile</button>
+                {error && <p role="alert">{error}</p>}
+            </form>
+        </Modal>}
+        {panel === 'avatars' && <Modal title="Choose Avatar" close={() => open('profile')}>
+            <div className="dialog-body">
+                <Select aria="Avatar gallery" value={String(gallery)} options={avatarGalleries.map((entry, index) =>
+                    [String(index), entry.name === 'Radar Chat' ? entry.name : `Gallery ${index}`])}
+                    onChange={value => setGallery(Number(value))} />
+                <div className="avatar-picker">
+                    {avatarGalleries[gallery].avatars.map((entry, index) =>
+                        <button key={entry.id} className="metal-button" disabled={busy} aria-label={`Avatar ${index + 1}`}
+                            aria-pressed={entry.id === (account.avatar_id ?? defaultAvatarId(account.id))}
+                            onClick={() => void saveAvatar(entry.id)}>
+                            <Avatar person={{ id: account.id, avatar_id: entry.id }} size={37} />
+                        </button>)}
+                </div>
+                <button className="metal-button wide" disabled={busy} onClick={() => void saveAvatar(null)}>Default avatar</button>
+                {error && <p role="alert">{error}</p>}
+            </div>
+        </Modal>}
+        {(panel === 'details' || chatDetails) && currentPeer && <Modal title="Details Card" close={closeDetails}>
+            <div className="dialog-body">
+                <div className="details-head"><div><h2>{currentPeer.name}</h2>
+                    <span>{currentPeer.demo ? 'Demo profile' : label(currentPeer.status)}</span></div><Avatar person={currentPeer} size={58} /></div>
+                <dl className="details-data">{([['Status', currentPeer.status], ['Gender', currentPeer.gender],
+                    ['Mood', currentPeer.mood], ['Topic', currentPeer.topic]] as const)
+                    .filter(([, value]) => value).map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{label(value)}</dd></div>)}</dl>
+                <div className="dialog-actions">
+                    {!currentPeer.demo && <button className="metal-button" disabled={busy} onClick={() => void changeContact(currentPeer)}>
+                        {selectedSaved ? 'Remove contact' : 'Add contact'}</button>}
+                    <button className="metal-button" onClick={() => chatDetails ? closeDetails() : open('conversation', currentPeer)}>
+                        {chatDetails ? 'Back to Chat' : 'Talk…'}</button>
+                </div>
+                {error && <p role="alert">{error}</p>}
+            </div>
+        </Modal>}
+        {panel === 'add' && <Modal title="Add Contact" close={close}>
+            <div className="dialog-body">
+                {people.filter(person => !contacts.some(row => row.id === person.id)).map(person =>
+                    <PersonRow key={person.id} person={person} open={() => open('details', person)} />)}
+                {!people.some(person => !contacts.some(row => row.id === person.id)) && <p>No people available to add.</p>}
+            </div>
+        </Modal>}
+        {panel === 'inbox' && <Modal title="Messages" close={close}>
+            <div className="dialog-body">
+                <button className="metal-button wide" onClick={() => open('compose')}>New Message</button>
+                <div className="segments inbox-tabs">
+                    <button aria-pressed={!showArchive} onClick={() => setShowArchive(false)}>Inbox</button>
+                    <button aria-pressed={showArchive} onClick={() => setShowArchive(true)}>Archive ({archived.size})</button>
+                </div>
+                {inboxRows.map(person => <div className="inbox-row" key={person.id}>
+                    <PersonRow person={avatarPerson(person)} open={() => open('conversation', person)}
+                        unread={snapshot.unread.find(row => row.peer === person.id)?.count} />
+                    <button className="metal-button archive-button" disabled={busy}
+                        aria-label={`${showArchive ? 'Restore' : 'Archive'} ${person.name}`}
+                        onClick={() => void archiveConversation(person)}>
+                        {showArchive ? 'Restore' : 'Archive'}
+                    </button>
+                </div>)}
+                {inboxRows.length === 0 && <p>{showArchive ? 'No archived conversations.' : 'No conversations yet.'}</p>}
+                {inboxCursor && <button className="metal-button wide" disabled={busy}
+                    onClick={() => void loadOlderConversations()}>Older conversations</button>}
+                {error && <p role="alert">{error}</p>}
+            </div>
+        </Modal>}
+        {panel === 'conversation' && currentPeer && <Conversation key={currentPeer.id} peer={currentPeer} owner={account.id}
+            latest={latest} api={api} close={close} refresh={refresh}
+            details={() => setChatDetails(true)} discover={() => { switchView('Discover'); close(); }} compose={() => open('compose', currentPeer)} />}
+        {panel === 'compose' && <Communication key={selected?.id ?? 'new'} initial={selected}
+            people={recipients} api={api} refresh={refresh} close={() => selected ? open('conversation', selected) : open('inbox')} />}
+    </main>;
+}
+
+function Root() {
+    const [account, setAccount] = useState<Account | null>(null);
+    const [restoring, setRestoring] = useState(true);
+    const [restoreError, setRestoreError] = useState(false);
+    const signOut = useCallback(() => { saveSession(); setAccount(null); }, []);
+    const restoreSession = useCallback(() => { setAccount(null); setRestoring(true); }, []);
+    const enter = (profile: Account, remember: boolean) => {
+        saveSession(profile.token, isNative && remember);
+        setAccount(profile);
+    };
+    useEffect(() => {
+        if (!restoring) return;
+        const controller = new AbortController();
+        request<Account | null>('session?restore=1', {}, savedSession() ?? undefined, controller.signal).then(profile => {
+            if (profile) enter(profile, Boolean(rememberedSession()));
+            else signOut();
+            setRestoring(false);
+        }).catch(err => {
+            if (controller.signal.aborted) return;
+            if (err instanceof ApiError && err.status === 401) signOut();
+            else setRestoreError(true);
+            setRestoring(false);
+        });
+        return () => controller.abort();
+    }, [restoring, signOut]);
+    if (restoring) return <div className="shell login"><Brand /><p role="status">Connecting…</p></div>;
+    if (restoreError) return <div className="shell login"><Brand /><p role="alert">Could not connect.</p>
+        <button className="metal-button" onClick={() => { setRestoreError(false); setRestoring(true); }}>Retry</button>
+        <button className="text-button" onClick={() => { signOut(); setRestoreError(false); }}>Use a different account</button></div>;
+    return account ? <App account={account} updateAccount={setAccount} signOut={signOut} restoreSession={restoreSession} />
+        : <Login enter={enter} />;
+}
+startOdigoSound();
+createRoot(document.getElementById('root')!).render(<Root />);

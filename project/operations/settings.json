@@ -1,0 +1,20 @@
+{
+  "siteName": { "label": "Site name", "value": "Odigo", "maxLength": 60 },
+  "headline": { "label": "Landing headline", "value": "Find people. Start a conversation.", "maxLength": 120 },
+  "intro": { "label": "Landing text", "value": "Find your contacts, discover people, and send messages with Odigo.", "maxLength": 500 },
+  "registration": { "label": "Allow new registrations", "value": true },
+  "demoProfiles": { "label": "Show demo profiles", "value": true },
+  "demoMessaging": { "label": "Allow new demo conversations", "value": true },
+  "sessionIdleMinutes": { "label": "Session inactivity limit (minutes)", "value": 30, "min": 5, "max": 1440 },
+  "presenceWriteSeconds": { "label": "Presence write interval (seconds)", "value": 15, "min": 5, "max": 120 },
+  "messagePageSize": { "label": "Messages per page", "value": 100, "min": 10, "max": 200 },
+  "messageMaxLength": { "label": "Maximum message length", "value": 1000, "min": 100, "max": 1000 },
+  "pollSeconds": { "label": "Long polling timeout (seconds)", "value": 15, "min": 5, "max": 25 },
+  "pollCheckMs": { "label": "Long polling database check interval (ms)", "value": 300, "min": 250, "max": 2000 },
+  "passwordMinLength": { "label": "Minimum new password length", "value": 8, "min": 8, "max": 64 },
+  "authWindowSeconds": { "label": "Login and registration window (seconds)", "value": 300, "min": 60, "max": 3600 },
+  "loginSourceLimit": { "label": "Login attempts per source", "value": 120, "min": 1, "max": 10000 },
+  "loginAccountLimit": { "label": "Login attempts per account", "value": 10, "min": 1, "max": 100 },
+  "registrationSourceLimit": { "label": "Registration attempts per source", "value": 20, "min": 1, "max": 1000 },
+  "registrationAccountLimit": { "label": "Registration attempts per email", "value": 4, "min": 1, "max": 100 }
+}

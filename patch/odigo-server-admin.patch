@@ -1,0 +1,1253 @@
+diff --git a/mobile/tests/api.test.mjs b/mobile/tests/api.test.mjs
+index b2511b4..df76d64 100644
+--- a/mobile/tests/api.test.mjs
++++ b/mobile/tests/api.test.mjs
+@@ -15,7 +15,9 @@ before(async () => {
+ after(async () => { await server?.close(); });
+ 
+ test('Classic and Mobile entry points serve independently', async () => {
+-    const classic = await fetch(server.base + '/');
++    const landing = await fetch(server.base + '/');
++    assert.match(await landing.text(), /Open Odigo Classic/);
++    const classic = await fetch(server.base + '/classic/');
+     assert.equal(classic.status, 200);
+     const classicContent = await classic.text();
+     assert.match(classicContent, /odigo-classic\.css/);
+diff --git a/operations/README.md b/operations/README.md
+new file mode 100644
+index 0000000..bf97155
+--- /dev/null
++++ b/operations/README.md
+@@ -0,0 +1,45 @@
++# Odigo server i administracija
++
++## Javne putanje
++
++| Putanja | Namena |
++| --- | --- |
++| `/` | Odigo landing stranica |
++| `/admin/` | Administracija |
++| `/classic/` | Odigo Classic |
++| `/mobile/` | Mobilni web i postojeći Android APK |
++| `/api/` | Zajednički API klijenata |
++| `/api/admin/` | Administracija uz proveru ovlašćenja za svaki zahtev |
++
++Server koristi isti Node.js backend i SQLite bazu. Nadogradnja dodaje tri tabele za postavke, uloge i evidenciju promena. Šema naloga, kontakata i poruka ostaje kompatibilna. Classic se premešta sa `/` na `/classic/`. APK već otvara `https://odigo.run.place/mobile/`.
++
++## Primena
++
++Primeni `odigo-server-admin.patch` iz korena odgovarajućeg projekta, uz `git apply --check` pa `git apply`. Patch je napravljen za postojeću verziju koja već sadrži Odigo Mobile. Mobilni build se nalazi u `mobile/dist`; može se ponoviti sa `npm ci --prefix mobile` i `npm run --prefix mobile build`.
++
++Na prvom hostu `RADAR_PUBLIC_ORIGIN` je `https://odigo.run.place`. `RADAR_DB_PATH` mora da pokazuje na postojeću trajnu bazu hostinga. Sačuvaj konzistentnu rezervnu kopiju baze pre primene. Koristi Node.js 22.13 ili noviji i postojeću javnu ulaznu tačku `radar-web.cjs`. Reverzni proksi prosleđuje stvarno ime domena i `X-Forwarded-Proto: https`. Port određuje hosting kroz `PORT`. Ove vrednosti se podešavaju u okruženju procesa.
++
++Prvi admin se dodeljuje postojećem aktivnom nalogu komandom ispod, u istom okruženju u kojem je postavljen `RADAR_DB_PATH`. Dodela opoziva prethodne sesije tog naloga. Od tog trenutka admin dodeljuje uloge iz panela.
++
++```sh
++node operations/bootstrap.mjs email-postojeceg-admina@example.com
++```
++
++## Administracija
++
++- **Overview** prikazuje ukupan broj naloga, suspendovane naloge, naloge sa važećom sesijom, broj kontakata i poruka.
++- **Accounts** pretražuje naloge i omogućava suspendovanje, aktiviranje, prekid sesija i promenu uloge. Operater može da upravlja običnim nalozima. Administrator upravlja ulogama, podešavanjima i evidencijom izmena.
++- **Settings** menja tekst landing stranice, registraciju, demo profile i poruke, broj poruka po strani, trajanje sesije, long polling, interval prisustva i pravila prijavljivanja. Podrazumevane vrednosti su u `operations/settings.json`. Promene iz panela su u bazi i važe za nove zahteve bez restarta.
++- **API** prikazuje postojeće rute i operativne postavke koje na njih utiču.
++- **Audit log** prikazuje vreme, nalog izvršioca, cilj i izmenu. Pregled je dostupan administratoru.
++
++## Verifikacija i granice isporuke
++
++```sh
++node --test operations/server.test.mjs mobile/tests/api.test.mjs
++npm run --prefix mobile test:ui
++```
++
++Provereno je 12 Node testova, build Mobile-a, postojeća Chromium Mobile provera i korišćenje admin panela u Chromium-u na 390×844. Provera nadogradnje koristi već upisane naloge, kontakt i poruku. Admin UI je prošao prijavu, promenu postavki, suspenziju, opoziv sesije, prikaz API-ja i evidencije izmena i odjavu.
++
++Status javnog hosta je zasebna provera posle objave. Ova isporuka koristi postojeći SQLite i HTTP long polling. MFA, obrada prijava korisnika i upravljanje rezervnim kopijama kroz admin panel ostaju za nastavak.
+diff --git a/operations/admin.html b/operations/admin.html
+new file mode 100644
+index 0000000..c75ea5d
+--- /dev/null
++++ b/operations/admin.html
+@@ -0,0 +1,39 @@
++<!doctype html>
++<html lang="en">
++<head>
++    <meta charset="utf-8">
++    <meta name="viewport" content="width=device-width, initial-scale=1">
++    <meta name="theme-color" content="#08192a">
++    <title>Odigo Administration</title>
++    <link rel="icon" href="/mobile/icon-192.png">
++    <link rel="stylesheet" href="/operations/site.css">
++    <script type="module" src="/operations/panel.js"></script>
++</head>
++<body>
++    <header class="topbar">
++        <a class="brand" href="/" aria-label="Odigo home"><img src="/mobile/wordmark.png" alt="Odigo"></a>
++        <a class="top-link" href="/">Home</a>
++        <button id="logout" type="button" hidden>Sign out</button>
++    </header>
++    <main class="admin">
++        <h1>Administration</h1>
++        <p id="status" role="status" aria-live="polite" hidden></p>
++        <form id="login" class="panel login">
++            <h2>Sign in</h2>
++            <label>Email <input name="email" type="email" autocomplete="username" required></label>
++            <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
++            <button class="primary">Sign in</button>
++        </form>
++        <div id="dashboard" hidden>
++            <nav id="navigation" aria-label="Administration">
++                <button type="button" data-view="overview">Overview</button>
++                <button type="button" data-view="users">Accounts</button>
++                <button type="button" data-view="settings" data-admin>Settings</button>
++                <button type="button" data-view="api">API</button>
++                <button type="button" data-view="audit" data-admin>Audit log</button>
++            </nav>
++            <section id="content" class="panel" aria-label="Selected view"></section>
++        </div>
++    </main>
++</body>
++</html>
+diff --git a/operations/admin.mjs b/operations/admin.mjs
+new file mode 100644
+index 0000000..4035a56
+--- /dev/null
++++ b/operations/admin.mjs
+@@ -0,0 +1,219 @@
++import { readFileSync } from 'node:fs';
++
++const definitions = JSON.parse(readFileSync(new URL('./settings.json', import.meta.url), 'utf8'));
++export const defaults = Object.fromEntries(Object.entries(definitions).map(([key, setting]) => [key, setting.value]));
++const roles = ['member', 'operator', 'admin'];
++const pageSize = 50;
++
++export const operationsSchema = `
++    CREATE TABLE IF NOT EXISTS odigo_settings (
++        id INTEGER PRIMARY KEY CHECK (id = 1),
++        values_json TEXT NOT NULL CHECK (json_valid(values_json)),
++        revision INTEGER NOT NULL
++    ) STRICT;
++    INSERT OR IGNORE INTO odigo_settings VALUES (1, '{}', 0);
++    CREATE TABLE IF NOT EXISTS odigo_admin_roles (
++        account_id TEXT PRIMARY KEY REFERENCES accounts ON DELETE CASCADE,
++        role TEXT NOT NULL CHECK (role IN ('operator','admin'))
++    ) STRICT;
++    CREATE TABLE IF NOT EXISTS odigo_admin_events (
++        id INTEGER PRIMARY KEY,
++        at INTEGER NOT NULL,
++        actor TEXT NOT NULL,
++        action TEXT NOT NULL,
++        target TEXT,
++        details TEXT NOT NULL CHECK (json_valid(details))
++    ) STRICT;
++`;
++
++export const endpointPolicies = {
++    'POST /api/login': ['authWindowSeconds', 'loginSourceLimit', 'loginAccountLimit'],
++    'POST /api/register': ['registration', 'passwordMinLength', 'registrationSourceLimit', 'registrationAccountLimit'],
++    'POST /api/logout': [],
++    'POST /api/session': ['sessionIdleMinutes'],
++    'POST /api/updates': ['pollSeconds', 'pollCheckMs', 'presenceWriteSeconds'],
++    'POST /api/sync': ['messagePageSize', 'demoProfiles'],
++    'POST /api/history': ['messagePageSize'],
++    'POST /api/read': [],
++    'POST /api/archive': [],
++    'POST /api/mobile/contacts': [],
++    'POST /api/mobile/groups': [],
++    'POST /api/presence': [],
++    'POST /api/mobile/presence': [],
++    'POST /api/radar': ['demoProfiles'],
++    'POST /api/messages': ['messageMaxLength', 'demoMessaging'],
++    'GET /api/backend-status': [],
++    'GET /api/site': ['siteName', 'headline', 'intro', 'registration'],
++    'GET /api/admin/session': [],
++    'GET /api/admin/overview': [],
++    'GET /api/admin/users': [],
++    'PATCH /api/admin/users': [],
++    'GET /api/admin/settings': [],
++    'PUT /api/admin/settings': [],
++    'GET /api/admin/audit': [],
++};
++const memberSelect = `
++    SELECT a.id, a.email, p.name, a.created_at AS createdAt,
++    a.disabled, coalesce(r.role, 'member') AS role
++    FROM accounts a JOIN profiles p ON p.id = a.id
++    LEFT JOIN odigo_admin_roles r ON r.account_id = a.id
++`;
++
++function usable(key, value) {
++    if (!Object.hasOwn(definitions, key)) return false;
++    const definition = definitions[key];
++    switch (typeof definition.value) {
++        case 'boolean': return typeof value === 'boolean';
++        case 'number': return Number.isInteger(value) && value >= definition.min && value <= definition.max;
++        case 'string': return typeof value === 'string' && value.trim().length > 0 && value.length <= definition.maxLength;
++        default: return false;
++    }
++}
++
++export function openOperations(db, transaction, bumpPresence) {
++    const selectSettings = db.prepare('SELECT values_json, revision FROM odigo_settings WHERE id = 1');
++    const findRole = db.prepare(`SELECT coalesce(r.role, 'member') AS role FROM accounts a
++        LEFT JOIN odigo_admin_roles r ON r.account_id = a.id WHERE a.id = ? AND a.disabled = 0`);
++    const role = id => findRole.get(id)?.role;
++    const record = db.prepare('INSERT INTO odigo_admin_events (at,actor,action,target,details) VALUES (?,?,?,?,?)');
++    const changeRole = db.prepare(`INSERT INTO odigo_admin_roles VALUES (?,?)
++        ON CONFLICT(account_id) DO UPDATE SET role = excluded.role`);
++    const revokeSessions = db.prepare('DELETE FROM sessions WHERE owner_id = ?');
++    let cached;
++    function settings() {
++        const current = selectSettings.get();
++        if (cached?.revision !== current.revision) {
++            const valid = Object.entries(JSON.parse(current.values_json)).filter(([key, value]) => usable(key, value));
++            cached = { revision: current.revision, values: { ...defaults, ...Object.fromEntries(valid) } };
++        }
++        return cached;
++    }
++
++    return {
++        settings,
++        role,
++        bootstrap(email) {
++            return transaction(() => {
++                if (db.prepare("SELECT 1 FROM odigo_admin_roles WHERE role='admin'").get()) return null;
++                const account = db.prepare('SELECT id FROM accounts WHERE email = ? AND disabled = 0').get(email);
++                if (!account) return null;
++                changeRole.run(account.id, 'admin');
++                revokeSessions.run(account.id);
++                record.run(Date.now(), 'console', 'admin.bootstrap', account.id, '{}');
++                return account.id;
++            });
++        },
++        updateSettings(actor, revision, changes) {
++            if (!Number.isSafeInteger(revision) || !changes || typeof changes !== 'object' || Array.isArray(changes)) {
++                return { status: 400 };
++            }
++            const entries = Object.entries(changes);
++            if (!entries.length || !entries.every(([key, value]) => usable(key, value))) return { status: 400 };
++            return transaction(() => {
++                if (role(actor) !== 'admin') return { status: 403 };
++                const current = settings();
++                if (current.revision !== revision) return { status: 409 };
++                const changed = Object.fromEntries(entries.filter(([key, value]) => current.values[key] !== value));
++                if (!Object.keys(changed).length) return { status: 200, data: current };
++                db.prepare('UPDATE odigo_settings SET values_json = ?, revision = revision + 1 WHERE id = 1')
++                    .run(JSON.stringify({ ...current.values, ...changed }));
++                const before = Object.fromEntries(Object.keys(changed).map(key => [key, current.values[key]]));
++                record.run(Date.now(), actor, 'settings.update', null, JSON.stringify({ before, after: changed }));
++                return { status: 200, data: settings() };
++            });
++        },
++        overview() {
++            return db.prepare(`SELECT
++                (SELECT count(*) FROM accounts) AS accounts,
++                (SELECT count(*) FROM accounts WHERE disabled=1) AS disabled,
++                (SELECT count(DISTINCT owner_id) FROM sessions WHERE last_used >= ?) AS activeAccounts,
++                (SELECT count(*) FROM messages) AS messages,
++                (SELECT count(*) FROM mobile_contacts) AS contacts`)
++                .get(Date.now() - settings().values.sessionIdleMinutes * 60_000);
++        },
++        users(search, after) {
++            const rows = db.prepare(`${memberSelect}
++                WHERE a.id > ? AND (instr(lower(a.email), lower(?)) > 0 OR instr(lower(p.name), lower(?)) > 0)
++                ORDER BY a.id LIMIT ?`).all(after, search, search, pageSize + 1);
++            return { users: rows.slice(0, pageSize), next: rows.length > pageSize ? rows[pageSize - 1].id : null };
++        },
++        updateUser(actor, { id, disabled, role: nextRole, revoke }) {
++            if (typeof id !== 'string' || id === actor
++                || (disabled !== undefined && typeof disabled !== 'boolean')
++                || (nextRole !== undefined && !roles.includes(nextRole))
++                || (revoke !== undefined && revoke !== true)
++                || (disabled === undefined && nextRole === undefined && !revoke)) return { status: 400 };
++            return transaction(() => {
++                const actorRole = role(actor);
++                const target = db.prepare(memberSelect + ' WHERE a.id = ?').get(id);
++                if (!target) return { status: 404 };
++                if (actorRole !== 'admin' && (actorRole !== 'operator' || target.role !== 'member' || nextRole !== undefined)) {
++                    return { status: 403 };
++                }
++                if (target.role === 'admin') {
++                    const other = db.prepare(`SELECT 1 FROM odigo_admin_roles r JOIN accounts a ON a.id=r.account_id
++                        WHERE r.role='admin' AND a.disabled=0 AND a.id<>?`).get(id);
++                    if (!other && (disabled === true || (nextRole !== undefined && nextRole !== 'admin'))) return { status: 409 };
++                }
++                if (disabled !== undefined) db.prepare('UPDATE accounts SET disabled=? WHERE id=?').run(Number(disabled), id);
++                if (nextRole === 'member') db.prepare('DELETE FROM odigo_admin_roles WHERE account_id=?').run(id);
++                else if (nextRole) changeRole.run(id, nextRole);
++                if (revoke || disabled === true || (nextRole && nextRole !== target.role)) {
++                    revokeSessions.run(id);
++                    bumpPresence.run(id, Date.now() - settings().values.sessionIdleMinutes * 60_000);
++                }
++                const after = db.prepare(memberSelect + ' WHERE a.id = ?').get(id);
++                record.run(Date.now(), actor, 'user.update', id, JSON.stringify({
++                    before: { disabled: Boolean(target.disabled), role: target.role },
++                    after: { disabled: Boolean(after.disabled), role: after.role },
++                    revoke: Boolean(revoke),
++                }));
++                return { status: 200, data: after };
++            });
++        },
++        audit(before) {
++            const rows = db.prepare('SELECT * FROM odigo_admin_events WHERE id < ? ORDER BY id DESC LIMIT ?')
++                .all(before, pageSize + 1);
++            return {
++                events: rows.slice(0, pageSize).map(row => ({ ...row, details: JSON.parse(row.details) })),
++                next: rows.length > pageSize ? rows[pageSize - 1].id : null,
++            };
++        },
++    };
++}
++
++export async function serveAdmin({ request, response, url, operations, actor, send, jsonBody }) {
++    const role = operations.role(actor);
++    if (!role || role === 'member') return send(response, 403, { error: 'Administrator access required.' });
++    const key = request.method + ' ' + url.pathname;
++    const adminOnly = new Set(['GET /api/admin/settings', 'PUT /api/admin/settings', 'GET /api/admin/audit']);
++    if (adminOnly.has(key) && role !== 'admin') return send(response, 403, { error: 'Administrator access required.' });
++    let result;
++    switch (key) {
++        case 'GET /api/admin/session': return send(response, 200, { id: actor, role });
++        case 'GET /api/admin/overview':
++            return send(response, 200, { ...operations.overview(), endpoints: endpointPolicies });
++        case 'GET /api/admin/users':
++            return send(response, 200, operations.users(url.searchParams.get('q')?.slice(0, 254) ?? '',
++                url.searchParams.get('after')?.slice(0, 36) ?? ''));
++        case 'PATCH /api/admin/users':
++            result = operations.updateUser(actor, await jsonBody(request));
++            break;
++        case 'GET /api/admin/settings':
++            return send(response, 200, { ...operations.settings(), definitions });
++        case 'PUT /api/admin/settings': {
++            const { revision, changes } = await jsonBody(request);
++            result = operations.updateSettings(actor, revision, changes);
++            break;
++        }
++        case 'GET /api/admin/audit': {
++            const before = Number(url.searchParams.get('before') ?? Number.MAX_SAFE_INTEGER);
++            if (!Number.isSafeInteger(before) || before < 1) return send(response, 400, { error: 'Invalid cursor.' });
++            return send(response, 200, operations.audit(before));
++        }
++        default: return send(response, 404, { error: 'Unknown admin route.' });
++    }
++    const errors = { 400: 'Invalid request or setting value.', 403: 'Insufficient permissions.',
++        404: 'User not found.', 409: 'Conflict. Refresh the panel and check the current state.' };
++    return send(response, result.status, result.data ?? { error: errors[result.status] });
++}
+diff --git a/operations/bootstrap.mjs b/operations/bootstrap.mjs
+new file mode 100644
+index 0000000..bc782a2
+--- /dev/null
++++ b/operations/bootstrap.mjs
+@@ -0,0 +1,18 @@
++import { normalizeEmail } from '../radar-auth.mjs';
++import { openRadarStore } from '../radar-storage.mjs';
++
++const email = normalizeEmail(process.argv[2]);
++if (!process.env.RADAR_DB_PATH || !email) {
++    console.error('Set RADAR_DB_PATH to the server database and supply the email of an active Odigo account.');
++    process.exitCode = 1;
++} else {
++    const store = openRadarStore();
++    try {
++        const account = store.operations.bootstrap(email);
++        console.log(account ? 'Initial administrator assigned. Sign in again to open the admin panel.'
++            : 'No change. The account must exist and be active, and the database must have no administrator.');
++        if (!account) process.exitCode = 1;
++    } finally {
++        store.close();
++    }
++}
+diff --git a/operations/landing.html b/operations/landing.html
+new file mode 100644
+index 0000000..1bd45cd
+--- /dev/null
++++ b/operations/landing.html
+@@ -0,0 +1,29 @@
++<!doctype html>
++<html lang="en">
++<head>
++    <meta charset="utf-8">
++    <meta name="viewport" content="width=device-width, initial-scale=1">
++    <meta name="theme-color" content="#08192a">
++    <title>Odigo</title>
++    <link rel="icon" href="/mobile/icon-192.png">
++    <link rel="stylesheet" href="/operations/site.css">
++    <script type="module" src="/operations/landing.js"></script>
++</head>
++<body class="landing">
++    <header class="topbar">
++        <a class="brand" href="/" aria-label="Odigo home"><img src="/mobile/wordmark.png" alt="Odigo"></a>
++        <a class="top-link" href="/classic/">Classic</a>
++    </header>
++    <main class="hero">
++        <div>
++            <h1 id="headline">Odigo</h1>
++            <p id="intro"></p>
++            <div class="actions">
++                <a class="button primary" href="/mobile/">Open Odigo Mobile</a>
++                <a class="button" href="/classic/">Open Odigo Classic</a>
++            </div>
++        </div>
++        <img class="hero-image" src="/mobile/icon-512.png" alt="" width="512" height="512">
++    </main>
++</body>
++</html>
+diff --git a/operations/landing.js b/operations/landing.js
+new file mode 100644
+index 0000000..845ce72
+--- /dev/null
++++ b/operations/landing.js
+@@ -0,0 +1,11 @@
++try {
++    const response = await fetch('/api/site');
++    if (response.ok) {
++        const site = await response.json();
++        document.title = site.siteName;
++        document.querySelector('#headline').textContent = site.headline;
++        document.querySelector('#intro').textContent = site.intro;
++    }
++} catch {
++    // The entry points remain available if the site settings cannot be reached.
++}
+diff --git a/operations/panel.js b/operations/panel.js
+new file mode 100644
+index 0000000..1530694
+--- /dev/null
++++ b/operations/panel.js
+@@ -0,0 +1,269 @@
++const byId = id => document.getElementById(id);
++const login = byId('login');
++const dashboard = byId('dashboard');
++const content = byId('content');
++const status = byId('status');
++const logout = byId('logout');
++const navigation = byId('navigation');
++const buttons = [...navigation.querySelectorAll('[data-view]')];
++let token;
++let account;
++let active;
++let renderVersion = 0;
++
++function element(tag, text, ...children) {
++    const node = document.createElement(tag);
++    if (text !== undefined) node.textContent = text;
++    node.append(...children);
++    return node;
++}
++function button(text, action) {
++    const node = element('button', text);
++    node.type = 'button';
++    node.addEventListener('click', () => run(action, node));
++    return node;
++}
++function inform(message = '', error = false) {
++    status.textContent = message;
++    status.hidden = !message;
++    status.dataset.error = String(error);
++}
++function signedOut() {
++    token = undefined;
++    account = undefined;
++    renderVersion++;
++    content.replaceChildren();
++    login.hidden = false;
++    dashboard.hidden = logout.hidden = true;
++}
++async function api(path, method = 'GET', body) {
++    const response = await fetch('/api/' + path, {
++        method, cache: 'no-store',
++        headers: {
++            ...(token ? { Authorization: 'Bearer ' + token } : {}),
++            ...(body ? { 'Content-Type': 'application/json' } : {}),
++        },
++        body: body ? JSON.stringify(body) : undefined,
++    });
++    const result = await response.json();
++    if (!response.ok) {
++        if (response.status === 401 && method !== 'POST') signedOut();
++        throw new Error(result.error ?? 'Request failed.');
++    }
++    return result;
++}
++async function run(action, control) {
++    if (control) control.disabled = true;
++    try {
++        inform();
++        await action();
++    } catch (error) {
++        inform(error.message, true);
++    } finally {
++        if (control) control.disabled = false;
++    }
++}
++const date = value => new Date(value).toLocaleString();
++
++function table(headers) {
++    const wrap = element('div');
++    wrap.className = 'table-scroll';
++    const body = element('tbody');
++    const columns = headers.map(name => {
++        const header = element('th', name);
++        header.scope = 'col';
++        return header;
++    });
++    wrap.append(element('table', undefined, element('thead', undefined, element('tr', undefined, ...columns)), body));
++    return { wrap, body };
++}
++function row(body, values) {
++    body.append(element('tr', undefined, ...values.map(value =>
++        typeof value === 'object' ? element('td', undefined, value) : element('td', String(value)))));
++}
++async function overview() {
++    const { accounts, disabled, activeAccounts, messages, contacts } = await api('admin/overview');
++    const grid = element('dl');
++    grid.className = 'metrics';
++    for (const [label, value] of Object.entries({
++        Accounts: accounts, 'Disabled accounts': disabled, 'Accounts with active sessions': activeAccounts,
++        Messages: messages, Contacts: contacts,
++    })) {
++        grid.append(element('div', undefined, element('dt', label), element('dd', value.toLocaleString())));
++    }
++    return [element('h2', 'Overview'), grid];
++}
++
++async function users(version) {
++    const form = element('form');
++    form.className = 'actions';
++    const query = element('input');
++    query.type = 'search';
++    query.setAttribute('aria-label', 'Name or email');
++    query.placeholder = 'Name or email';
++    const submit = element('button', 'Search');
++    form.append(query, submit);
++    const { wrap, body } = table(['Name', 'Email', 'Role', 'Status', 'Actions']);
++    let cursor;
++    let requestVersion = 0;
++    const more = button('Next page', async () => load(cursor));
++    const previous = button('First page', async () => load());
++    async function load(after = '') {
++        const call = ++requestVersion;
++        const params = new URLSearchParams({ q: query.value.trim(), after });
++        const data = await api('admin/users?' + params);
++        if (call !== requestVersion || version !== renderVersion) return;
++        cursor = data.next;
++        more.hidden = !cursor;
++        previous.hidden = !after;
++        body.replaceChildren();
++        if (!data.users.length) row(body, ['No accounts found.', '', '', '', '']);
++        for (const user of data.users) {
++            const actions = element('div');
++            actions.className = 'actions';
++            async function change(details) {
++                await api('admin/users', 'PATCH', { id: user.id, ...details });
++                await load(after);
++                inform('Account updated.');
++            }
++            if (user.id !== account.id && (account.role === 'admin' || user.role === 'member')) {
++                actions.append(button(user.disabled ? 'Enable' : 'Suspend', () => change({ disabled: !user.disabled })),
++                    button('End sessions', () => change({ revoke: true })));
++                if (account.role === 'admin') {
++                    const role = element('select');
++                    role.setAttribute('aria-label', 'New role for ' + user.name);
++                    for (const type of ['member', 'operator', 'admin']) {
++                        const option = element('option', type);
++                        option.value = type;
++                        role.append(option);
++                    }
++                    role.value = user.role;
++                    actions.append(role, button('Set role', () => change({ role: role.value })));
++                }
++            }
++            row(body, [user.name, user.email ?? '', user.role, user.disabled ? 'Suspended' : 'Active', actions]);
++        }
++    }
++    form.addEventListener('submit', event => {
++        event.preventDefault();
++        void run(() => load(), submit);
++    });
++    await load();
++    const paging = element('div', undefined, previous, more);
++    paging.className = 'actions';
++    return [element('h2', 'Accounts'), form, wrap, paging];
++}
++
++async function settings() {
++    const config = await api('admin/settings');
++    const form = element('form');
++    form.className = 'settings';
++    const controls = new Map();
++    const submit = element('button', 'Save settings');
++    submit.className = 'primary';
++    for (const [key, definition] of Object.entries(config.definitions)) {
++        const value = config.values[key];
++        const control = element(definition.maxLength > 120 ? 'textarea' : 'input');
++        const label = element('label', definition.label, control);
++        switch (typeof value) {
++            case 'boolean':
++                control.type = 'checkbox';
++                control.checked = value;
++                label.className = 'toggle';
++                break;
++            case 'number':
++                control.type = 'number';
++                control.min = definition.min;
++                control.max = definition.max;
++                control.value = value;
++                control.required = true;
++                break;
++            default:
++                control.maxLength = definition.maxLength;
++                control.value = value;
++                control.required = true;
++        }
++        controls.set(key, control);
++        form.append(label);
++    }
++    form.append(submit);
++    form.addEventListener('submit', event => {
++        event.preventDefault();
++        void run(async () => {
++            const changes = {};
++            for (const [key, control] of controls) {
++                const value = control.type === 'checkbox' ? control.checked
++                    : control.type === 'number' ? control.valueAsNumber : control.value.trim();
++                if (value !== config.values[key]) changes[key] = value;
++            }
++            if (!Object.keys(changes).length) return inform('No changes to save.');
++            await api('admin/settings', 'PUT', { revision: config.revision, changes });
++            await show('settings');
++            inform('Settings saved.');
++        }, submit);
++    });
++    return [element('h2', 'Settings'), form];
++}
++
++async function endpoints() {
++    const { endpoints: policies } = await api('admin/overview');
++    const { wrap, body } = table(['Endpoint', 'Settings']);
++    for (const [name, keys] of Object.entries(policies)) row(body, [name, keys.join(', ') || '—']);
++    return [element('h2', 'API'), wrap];
++}
++
++async function audit() {
++    const { wrap, body } = table(['Time', 'Action', 'Actor ID', 'Target ID', 'Changes']);
++    let cursor;
++    const more = button('Older events', () => load(cursor));
++    async function load(before) {
++        const result = await api('admin/audit' + (before ? '?before=' + before : ''));
++        if (!result.events.length && !before) row(body, ['No events.', '', '', '', '']);
++        for (const event of result.events) row(body, [date(event.at), event.action, event.actor,
++            event.target ?? '', element('pre', JSON.stringify(event.details, null, 2))]);
++        cursor = result.next;
++        more.hidden = !cursor;
++    }
++    await load();
++    return [element('h2', 'Audit log'), wrap, more];
++}
++
++const views = { overview, users, settings, api: endpoints, audit };
++async function show(view) {
++    const version = ++renderVersion;
++    active = view;
++    for (const control of buttons) control.setAttribute('aria-pressed', String(control.dataset.view === active));
++    content.replaceChildren(element('p', 'Loading…'));
++    const nodes = await views[view](version);
++    if (version === renderVersion) content.replaceChildren(...nodes);
++}
++
++for (const control of buttons) {
++    control.addEventListener('click', () => run(() => show(control.dataset.view)));
++}
++login.addEventListener('submit', event => {
++    event.preventDefault();
++    const values = Object.fromEntries(new FormData(login));
++    login.reset();
++    void run(async () => {
++        try {
++            ({ token } = await api('login', 'POST', values));
++            account = await api('admin/session');
++        } catch (error) {
++            if (token) await api('logout', 'POST', {}).catch(() => {});
++            signedOut();
++            throw error;
++        }
++        login.hidden = true;
++        dashboard.hidden = logout.hidden = false;
++        for (const control of buttons) control.hidden = control.hasAttribute('data-admin') && account.role !== 'admin';
++        await show('overview');
++    }, login.querySelector('button'));
++});
++logout.addEventListener('click', () => run(async () => {
++    try {
++        await api('logout', 'POST', {});
++    } finally {
++        signedOut();
++    }
++}, logout));
+diff --git a/operations/server.test.mjs b/operations/server.test.mjs
+new file mode 100644
+index 0000000..a42b637
+--- /dev/null
++++ b/operations/server.test.mjs
+@@ -0,0 +1,168 @@
++import assert from 'node:assert/strict';
++import { once } from 'node:events';
++import { mkdtemp, rm } from 'node:fs/promises';
++import { tmpdir } from 'node:os';
++import { join } from 'node:path';
++import { randomUUID } from 'node:crypto';
++import { test } from 'node:test';
++import { spawnSync } from 'node:child_process';
++import { fileURLToPath } from 'node:url';
++import { DatabaseSync } from 'node:sqlite';
++
++// Create the pre-upgrade schema by registering with the new server, then drop
++// only the additive administration tables before actually opening the upgraded database.
++test('Public Odigo site and administration on the shared production entry point', { timeout: 30_000 }, async t => {
++    const dir = await mkdtemp(join(tmpdir(), 'odigo-operations-'));
++    const dbPath = join(dir, 'data.sqlite');
++    process.env.RADAR_DB_PATH = dbPath;
++    const { openRadarStore } = await import('../radar-storage.mjs');
++    const { hashPassword } = await import('../radar-auth.mjs');
++    const password = 'Server-integration-test-1234';
++    const adminEmail = 'admin@example.test';
++    const memberEmail = 'member@example.test';
++    const adminId = randomUUID();
++    const memberId = randomUUID();
++    const hash = await hashPassword(password);
++    const oldStore = openRadarStore(dbPath);
++    oldStore.register({ id: adminId, name: 'Site Admin', email: adminEmail, passwordHash: hash });
++    oldStore.register({ id: memberId, name: 'Test Member', email: memberEmail, passwordHash: hash });
++    oldStore.setContact(adminId, memberId, true);
++    assert.ok(oldStore.sendMessage(adminId, memberId, 'Saved before upgrade', randomUUID()));
++    oldStore.close();
++    const oldDb = new DatabaseSync(dbPath);
++    oldDb.exec('DROP TABLE odigo_settings; DROP TABLE odigo_admin_roles; DROP TABLE odigo_admin_events;');
++    oldDb.close();
++
++    const { createPublicServer } = await import('../server.mjs');
++    const server = createPublicServer('https://odigo.run.place');
++    server.listen(0, '127.0.0.1');
++    await once(server, 'listening');
++    t.after(async () => {
++        try {
++            const closed = once(server, 'close');
++            server.close();
++            server.closeAllConnections();
++            await closed;
++        } finally {
++            await rm(dir, { recursive: true, force: true, maxRetries: 4, retryDelay: 100 });
++        }
++    });
++
++    // Send the same headers supplied by the HTTPS reverse proxy.
++    const { request } = await import('node:http');
++    const call = (path, { method = 'GET', token, body } = {}) => new Promise((resolve, reject) => {
++        const req = request({
++            host: '127.0.0.1', port: server.address().port, path, method, agent: false, timeout: 5000,
++            headers: {
++                host: 'odigo.run.place', 'x-forwarded-proto': 'https',
++                ...(token ? { authorization: 'Bearer ' + token } : {}),
++                ...(body ? { 'content-type': 'application/json' } : {}),
++            },
++        }, res => {
++            const chunks = [];
++            res.on('data', c => chunks.push(c));
++            res.on('end', () => {
++                const text = Buffer.concat(chunks).toString();
++                const data = res.headers['content-type']?.includes('application/json') && text ? JSON.parse(text) : text;
++                resolve({ status: res.statusCode, headers: res.headers, data });
++            });
++        });
++        req.on('timeout', () => req.destroy(new Error('HTTP request timed out')));
++        req.on('error', reject);
++        req.end(body ? JSON.stringify(body) : undefined);
++    });
++    const post = (path, body, token) => call('/api/' + path, { method: 'POST', body, token });
++    async function login(email) {
++        const response = await post('login', { email, password });
++        assert.equal(response.status, 200);
++        return response.data.token;
++    }
++
++    await t.test('Landing, Classic, Mobile shell, admin sign-in and scripts have public routes', async () => {
++        for (const [path, marker] of Object.entries({
++            '/': 'Open Odigo Classic', '/classic/': '/app.js', '/mobile/': 'Odigo Mobile',
++            '/admin/': 'Administration', '/operations/panel.js': 'Authorization',
++        })) {
++            const res = await call(path);
++            assert.equal(res.status, 200, path);
++            assert.ok(res.data.includes(marker), path);
++        }
++        for (const path of ['/admin', '/classic', '/mobile']) {
++            const res = await call(path, { method: 'HEAD' });
++            assert.equal(res.status, 308);
++            assert.equal(res.headers.location, path + '/');
++        }
++        assert.equal((await call('/mobile/missing')).status, 404);
++    });
++
++    let adminToken, memberToken;
++    await t.test('Bootstrap preserves pre-upgrade users, history and contacts and revokes pre-promotion sessions', async () => {
++        const previousSession = await login(adminEmail);
++        assert.equal((await call('/api/admin/settings', { token: previousSession })).status, 403);
++        const bootstrap = email => spawnSync(process.execPath, [fileURLToPath(new URL('./bootstrap.mjs', import.meta.url)), email],
++            { env: process.env, encoding: 'utf8' });
++        const first = bootstrap(adminEmail);
++        assert.equal(first.status, 0, first.stderr);
++        assert.equal(bootstrap(memberEmail).status, 1);
++        assert.equal((await post('session', {}, previousSession)).status, 401);
++        adminToken = await login(adminEmail);
++        memberToken = await login(memberEmail);
++        assert.equal((await call('/api/admin/session', { token: adminToken })).data.role, 'admin');
++        assert.equal((await post('sync', {}, memberToken)).data.messages[0].text, 'Saved before upgrade');
++        assert.equal((await post('mobile/contacts', {}, adminToken)).data[0].id, memberId);
++    });
++
++    await t.test('Admin API rejects guests and ordinary accounts for every method', async () => {
++        const routes = [
++            ['GET','session'], ['GET','overview'], ['GET','users'], ['PATCH','users'],
++            ['GET','settings'], ['PUT','settings'], ['GET','audit'],
++        ];
++        for (const [method, path] of routes) {
++            assert.equal((await call('/api/admin/' + path, { method })).status, 401);
++            assert.equal((await call('/api/admin/' + path, { method, token: memberToken })).status, 403);
++        }
++    });
++
++    await t.test('Operational settings take effect, reject invalid updates and appear in the audit log', async () => {
++        const token = adminToken;
++        const initial = (await call('/api/admin/settings', { token })).data;
++        const changes = { registration: false, demoProfiles: false, demoMessaging: false,
++            headline: 'Configured Odigo', messageMaxLength: 120 };
++        const update = body => call('/api/admin/settings', { method: 'PUT', token, body });
++        assert.equal((await update({ revision: initial.revision, changes: { pollSeconds: 999 } })).status, 400);
++        const saved = await update({ revision: initial.revision, changes });
++        assert.equal(saved.status, 200);
++        assert.equal((await update({ revision: initial.revision, changes })).status, 409);
++        assert.equal((await call('/api/site')).data.headline, 'Configured Odigo');
++        assert.equal((await post('register', { email: 'another@example.test', name: 'New', password })).status, 403);
++        assert.ok((await post('radar', {}, memberToken)).data.every(person => !person.demo));
++        assert.equal((await post('messages', { to: 'demo-1', text: 'Hello' }, memberToken)).status, 403);
++        assert.equal((await post('messages', { to: adminId, text: 'a'.repeat(121) }, memberToken)).status, 400);
++        assert.equal((await post('messages', { to: adminId, text: 'Normal message' }, memberToken)).status, 201);
++        const audit = (await call('/api/admin/audit', { token })).data.events;
++        assert.deepEqual(audit.find(event => event.action === 'settings.update').details.after, changes);
++        const reopened = openRadarStore(dbPath);
++        assert.equal(reopened.operations.settings().values.headline, 'Configured Odigo');
++        reopened.close();
++    });
++
++    await t.test('Role changes and suspension revoke sessions and enforce operator permissions', async () => {
++        const patch = body => call('/api/admin/users', { method: 'PATCH', token: adminToken, body });
++        assert.equal((await patch({ id: adminId, disabled: true })).status, 400);
++        const suspended = await patch({ id: memberId, disabled: true });
++        assert.equal(suspended.status, 200);
++        assert.equal((await post('session', {}, memberToken)).status, 401);
++        assert.equal((await post('login', { email: memberEmail, password })).status, 401);
++        assert.equal((await post('messages', { to: memberId, text: 'Unavailable' }, adminToken)).status, 400);
++        assert.equal((await patch({ id: memberId, disabled: false, role: 'operator' })).status, 200);
++        assert.equal((await post('session', {}, memberToken)).status, 401);
++        const operatorToken = await login(memberEmail);
++        assert.equal((await call('/api/admin/users?q=Test+Member', { token: operatorToken })).data.users[0].role, 'operator');
++        assert.equal((await call('/api/admin/audit', { token: operatorToken })).status, 403);
++        const denied = await call('/api/admin/users', { method: 'PATCH', token: operatorToken,
++            body: { id: adminId, role: 'member' } });
++        assert.equal(denied.status, 403);
++        assert.equal((await patch({ id: memberId, role: 'member' })).status, 200);
++        assert.equal((await call('/api/admin/overview', { token: operatorToken })).status, 401);
++    });
++});
+diff --git a/operations/settings.json b/operations/settings.json
+new file mode 100644
+index 0000000..2ab80ec
+--- /dev/null
++++ b/operations/settings.json
+@@ -0,0 +1,20 @@
++{
++  "siteName": { "label": "Site name", "value": "Odigo", "maxLength": 60 },
++  "headline": { "label": "Landing headline", "value": "Find people. Start a conversation.", "maxLength": 120 },
++  "intro": { "label": "Landing text", "value": "Find your contacts, discover people, and send messages with Odigo.", "maxLength": 500 },
++  "registration": { "label": "Allow new registrations", "value": true },
++  "demoProfiles": { "label": "Show demo profiles", "value": true },
++  "demoMessaging": { "label": "Allow new demo conversations", "value": true },
++  "sessionIdleMinutes": { "label": "Session inactivity limit (minutes)", "value": 30, "min": 5, "max": 1440 },
++  "presenceWriteSeconds": { "label": "Presence write interval (seconds)", "value": 15, "min": 5, "max": 120 },
++  "messagePageSize": { "label": "Messages per page", "value": 100, "min": 10, "max": 200 },
++  "messageMaxLength": { "label": "Maximum message length", "value": 1000, "min": 100, "max": 1000 },
++  "pollSeconds": { "label": "Long polling timeout (seconds)", "value": 15, "min": 5, "max": 25 },
++  "pollCheckMs": { "label": "Long polling database check interval (ms)", "value": 300, "min": 250, "max": 2000 },
++  "passwordMinLength": { "label": "Minimum new password length", "value": 8, "min": 8, "max": 64 },
++  "authWindowSeconds": { "label": "Login and registration window (seconds)", "value": 300, "min": 60, "max": 3600 },
++  "loginSourceLimit": { "label": "Login attempts per source", "value": 120, "min": 1, "max": 10000 },
++  "loginAccountLimit": { "label": "Login attempts per account", "value": 10, "min": 1, "max": 100 },
++  "registrationSourceLimit": { "label": "Registration attempts per source", "value": 20, "min": 1, "max": 1000 },
++  "registrationAccountLimit": { "label": "Registration attempts per email", "value": 4, "min": 1, "max": 100 }
++}
+diff --git a/operations/site.css b/operations/site.css
+new file mode 100644
+index 0000000..76d505b
+--- /dev/null
++++ b/operations/site.css
+@@ -0,0 +1,74 @@
++:root {
++    color-scheme: dark;
++    font-family: Tahoma, Arial, sans-serif;
++    color: #e9f4ff;
++    background: #08192a;
++    --line: #426584;
++    --panel: #112b43;
++}
++* { box-sizing: border-box; }
++[hidden] { display: none !important; }
++body { margin: 0; min-width: 280px; min-height: 100vh; }
++a { color: #aadcff; }
++.topbar {
++    display: flex; align-items: center; gap: 1rem;
++    min-height: 4.5rem; padding: .9rem max(1rem, calc((100vw - 71rem) / 2));
++    background: linear-gradient(180deg, #1b4162, #10283e 55%, #0a1e30);
++    border-bottom: 1px solid #52789a;
++}
++.brand { display: flex; margin-right: auto; align-items: center; }
++.brand img { width: 7rem; height: auto; }
++.top-link { padding: .5rem; text-underline-offset: .2rem; }
++.landing { background: radial-gradient(ellipse at 70% 34%, #1c4160, #08192a 62%); }
++.hero {
++    width: min(71rem, calc(100% - 2rem)); min-height: 67vh; margin: auto;
++    display: grid; grid-template-columns: 1fr minmax(13rem, 30rem); align-items: center; gap: clamp(1rem, 7vw, 6rem);
++    padding: 3rem 0;
++}
++.hero h1 { font-size: clamp(2.25rem, 6vw, 4.75rem); letter-spacing: -.045em; line-height: 1.05; }
++.hero p { font-size: 1.1rem; line-height: 1.6; color: #c3d9ec; margin-bottom: 2rem; }
++.hero-image { width: 100%; height: auto; display: block; border-radius: 19%; }
++h1, h2 { margin-top: 0; }
++.admin { max-width: 74rem; margin: auto; padding: 2rem 1rem 4rem; }
++.admin h1 { font-size: clamp(1.65rem, 4vw, 2.45rem); }
++.panel { border: 1px solid var(--line); border-radius: .7rem; padding: clamp(1rem, 2.8vw, 1.6rem); background: var(--panel); }
++.login { display: grid; gap: 1rem; max-width: 27rem; }
++.login h2 { margin: 0; }
++nav, .actions { display: flex; gap: .55rem; flex-wrap: wrap; align-items: center; }
++nav { margin: 0 0 1rem; }
++button, .button {
++    display: inline-flex; align-items: center; justify-content: center; min-height: 2.6rem;
++    padding: .55rem .8rem; border: 1px solid #638bab; border-radius: .45rem;
++    background: linear-gradient(#28537a, #14304a 58%, #10283f);
++    color: #eff9ff; font: inherit; text-decoration: none; cursor: pointer;
++}
++.primary, button[aria-pressed="true"] { color: #061f31; background: linear-gradient(#bce6fc, #63a4cf); border-color: #c0e8ff; font-weight: bold; }
++button:disabled { opacity: .64; cursor: wait; }
++button:hover:not(:disabled), .button:hover { filter: brightness(1.18); }
++:focus-visible { outline: 2px solid #a5e1ff; outline-offset: 3px; }
++label { display: grid; gap: .4rem; color: #e1edf8; }
++input:not([type=checkbox]), textarea, select {
++    background: #091f33; border: 1px solid #5f829f; border-radius: .35rem; color: #e9f4ff;
++    min-height: 2.6rem; padding: .6rem; font: inherit; max-width: 100%;
++}
++textarea { min-height: 5rem; resize: vertical; }
++input[type=checkbox] { block-size: 1.15rem; inline-size: 1.15rem; accent-color: #80c8f5; }
++.metrics, .settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: .9rem; }
++.settings { align-items: end; }
++.settings .toggle { align-items: center; grid-template-columns: 1fr auto; padding: .45rem .6rem; border: 1px solid var(--line); border-radius: .35rem; }
++.settings button { justify-self: start; }
++.metrics div { padding: 1rem; border: 1px solid var(--line); border-radius: .4rem; background: #0d2337; }
++.metrics dd { margin: .5rem 0 0; font-size: 1.8rem; font-weight: bold; }
++#status { border: 1px solid #75a5c9; background: #163956; border-radius: .35rem; padding: .75rem; }
++#status[data-error="true"] { border-color: #e29188; color: #ffdbd6; }
++.table-scroll { overflow: auto; margin: 1rem 0; }
++table { border-collapse: collapse; width: 100%; text-align: left; }
++td, th { padding: .65rem; border-bottom: 1px solid var(--line); }
++th { color: #cfebff; background: #0e243b; }
++td pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
++@media (max-width: 680px) {
++    .hero { min-height: auto; grid-template-columns: 1fr; gap: 2rem; }
++    .hero-image { max-width: 15rem; }
++    .hero h1 { margin-bottom: .9rem; }
++    .topbar { min-height: 3.8rem; }
++}
+diff --git a/radar-storage.mjs b/radar-storage.mjs
+index 4898aeb..14a56e6 100644
+--- a/radar-storage.mjs
++++ b/radar-storage.mjs
+@@ -5,14 +5,12 @@ import { homedir } from 'node:os';
+ import { dirname, join, resolve } from 'node:path';
+ import { filters, finderVisibility, normalizePresenceStatus, offlineStatus, presenceStatuses } from './radar-filters.mjs';
+ import { maxAvatarId } from './radar-avatars.mjs';
++import { openOperations, operationsSchema } from './operations/admin.mjs';
+ 
+ export const profileFields = ['id', 'name', 'topic', 'avatar_id', 'visibility', ...Object.keys(filters)];
+ const editableFields = new Set(profileFields.filter(field => field !== 'id' && field !== 'name'));
+ const profileProjection = profileFields.join(', ');
+-const sessionIdle = 30 * 60 * 1000;
+ const activeSessionOwners = 'SELECT owner_id FROM sessions WHERE last_used >= ?';
+-const presenceWriteInterval = 15_000;
+-const pageSize = 100;
+ const schemaVersion = 4;
+ const demoPeer = /^demo-[1-4]$/;
+ 
+@@ -168,6 +166,7 @@ export function openRadarStore(filename = databasePath()) {
+             ) STRICT;
+             CREATE INDEX IF NOT EXISTS mobile_contact_group_peer ON mobile_contact_group_members(owner_id, peer_id);
+         `);
++        db.exec(operationsSchema);
+         if (version !== schemaVersion) db.exec(`PRAGMA user_version = ${schemaVersion}`);
+         db.exec('COMMIT; PRAGMA foreign_keys = ON;');
+     } catch (error) {
+@@ -191,6 +190,8 @@ export function openRadarStore(filename = databasePath()) {
+     const bumpPresence = db.prepare(`INSERT INTO changes (owner_id, revision)
+         SELECT id, 1 FROM profiles WHERE id = ? OR id IN (${activeSessionOwners})
+         ON CONFLICT(owner_id) DO UPDATE SET revision = revision + 1`);
++    const operations = openOperations(db, transaction, bumpPresence);
++    const sessionIdle = () => operations.settings().values.sessionIdleMinutes * 60_000;
+     const listGroups = owner => db.prepare(`SELECT g.id, g.name, m.peer_id
+         FROM mobile_contact_groups g LEFT JOIN mobile_contact_group_members m
+         ON m.owner_id = g.owner_id AND m.group_id = g.id
+@@ -206,6 +207,7 @@ export function openRadarStore(filename = databasePath()) {
+         OR (m.sender_id = ? AND m.demo_peer = ? AND m.demo_reply = 1))`;
+ 
+     return {
++        operations,
+         close: () => db.close(),
+         health: () => db.prepare('SELECT 1 AS ok').get().ok === 1,
+         readSnapshot: action => transaction(action, false),
+@@ -235,20 +237,20 @@ export function openRadarStore(filename = databasePath()) {
+         createSession(id) {
+             const token = randomBytes(32).toString('base64url');
+             const now = Date.now();
+-            db.prepare('DELETE FROM sessions WHERE last_used < ?').run(now - sessionIdle);
++            db.prepare('DELETE FROM sessions WHERE last_used < ?').run(now - sessionIdle());
+             db.prepare('INSERT INTO sessions VALUES (?, ?, ?)').run(tokenHash(token), id, now);
+             return token;
+         },
+         getSession(token) {
+             if (!token || !/^[\w-]{43}$/.test(token)) return null;
+             const now = Date.now();
+-            return db.prepare('SELECT owner_id AS id FROM sessions WHERE token_hash = ? AND last_used >= ?')
+-                .get(tokenHash(token), now - sessionIdle) ?? null;
++            return db.prepare('SELECT owner_id AS id FROM sessions JOIN accounts ON accounts.id = sessions.owner_id WHERE token_hash = ? AND last_used >= ? AND disabled = 0')
++                .get(tokenHash(token), now - sessionIdle()) ?? null;
+         },
+         touchSession(token) {
+             const now = Date.now();
+             db.prepare('UPDATE sessions SET last_used = ? WHERE token_hash = ? AND last_used BETWEEN ? AND ?')
+-                .run(now, tokenHash(token), now - sessionIdle, now - 15000);
++                .run(now, tokenHash(token), now - sessionIdle(), now - 15000);
+         },
+         logout(token) {
+             if (token) db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(tokenHash(token));
+@@ -256,13 +258,13 @@ export function openRadarStore(filename = databasePath()) {
+         touchPresence(id) {
+             const now = Date.now();
+             db.prepare('UPDATE profiles SET last_seen = ? WHERE id = ? AND (last_seen IS NULL OR last_seen < ?)')
+-                .run(now, id, now - presenceWriteInterval);
++                .run(now, id, now - operations.settings().values.presenceWriteSeconds * 1000);
+         },
+         activePeople() {
+             return db.prepare(`SELECT ${profileProjection} FROM profiles
+                 WHERE id IN (${activeSessionOwners}) AND id NOT IN (SELECT id FROM accounts WHERE disabled = 1)
+                     AND status <> ? AND visibility = ? ORDER BY name,id`)
+-                .all(Date.now() - sessionIdle, offlineStatus, finderVisibility.visible);
++                .all(Date.now() - sessionIdle(), offlineStatus, finderVisibility.visible);
+         },
+         contacts(owner) {
+             return db.prepare(`SELECT p.id, p.name, p.avatar_id,
+@@ -270,7 +272,7 @@ export function openRadarStore(filename = databasePath()) {
+                 FROM mobile_contacts AS c JOIN profiles AS p ON p.id = c.peer_id
+                 JOIN accounts AS a ON a.id = p.id WHERE c.owner_id = ? AND a.disabled = 0
+                 ORDER BY p.name COLLATE NOCASE, p.id`)
+-                .all(Date.now() - sessionIdle, finderVisibility.visible, offlineStatus, owner);
++                .all(Date.now() - sessionIdle(), finderVisibility.visible, offlineStatus, owner);
+         },
+         setContact(owner, peer, saved) {
+             return transaction(() => {
+@@ -324,12 +326,13 @@ export function openRadarStore(filename = databasePath()) {
+                 const updated = db.prepare(`UPDATE profiles SET ${fields.map(field => `${field} = ?`).join(', ')}
+                     WHERE id = ? RETURNING ${profileProjection}`).get(...fields.map(field => changes[field]), id);
+                 if (updated && (updated.status !== previous.status || updated.visibility !== previous.visibility)) {
+-                    bumpPresence.run(id, Date.now() - sessionIdle);
++                    bumpPresence.run(id, Date.now() - sessionIdle());
+                 }
+                 return updated;
+             });
+         },
+         messages(owner, before = Number.MAX_SAFE_INTEGER, peer = null) {
++            const pageSize = operations.settings().values.messagePageSize;
+             let scope = '(m.sender_id = ? OR m.recipient_id = ?)';
+             let participants = [owner, owner];
+             if (peer && demoPeer.test(peer)) {
+@@ -350,7 +353,7 @@ export function openRadarStore(filename = databasePath()) {
+         sendMessage(owner, peer, text, requestId) {
+             return transaction(() => {
+                 const demo = demoPeer.test(peer);
+-                if (!demo && !profile.get(peer)) return false;
++                if (!demo && !db.prepare('SELECT 1 FROM accounts WHERE id = ? AND disabled = 0').get(peer)) return false;
+                 const now = Date.now();
+                 if (!newMessage.run(owner, demo ? null : peer, demo ? peer : null, 0, text, now, requestId).changes) return true;
+                 if (demo) {
+diff --git a/server.mjs b/server.mjs
+index c4a3cb8..74a9c53 100644
+--- a/server.mjs
++++ b/server.mjs
+@@ -11,6 +11,7 @@ import { mobileMoods, mobileIntentions } from './radar-mobile-options.mjs';
+ import { hasGalleryAvatar } from './radar-avatars.mjs';
+ import { hashPassword, normalizeEmail, rateKey, verifyPassword } from './radar-auth.mjs';
+ import { openRadarStore } from './radar-storage.mjs';
++import { serveAdmin } from './operations/admin.mjs';
+ 
+ const loopback = '127.0.0.1';
+ const port = Number(process.env.RADAR_PORT ?? 18765);
+@@ -25,7 +26,12 @@ let database;
+ const store = () => database ??= openRadarStore();
+ const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+ const staticFiles = {
+-    '/': ['index.html', 'text/html; charset=utf-8'],
++    '/': ['operations/landing.html', 'text/html; charset=utf-8'],
++    '/classic/': ['index.html', 'text/html; charset=utf-8'],
++    '/admin/': ['operations/admin.html', 'text/html; charset=utf-8'],
++    '/operations/landing.js': ['operations/landing.js', 'text/javascript; charset=utf-8'],
++    '/operations/panel.js': ['operations/panel.js', 'text/javascript; charset=utf-8'],
++    '/operations/site.css': ['operations/site.css', 'text/css; charset=utf-8'],
+     '/mobile/': ['mobile/dist/index.html', 'text/html; charset=utf-8'],
+     '/mobile/app.js': ['mobile/dist/app.js', 'text/javascript; charset=utf-8'],
+     '/mobile/index.css': ['mobile/dist/index.css', 'text/css; charset=utf-8'],
+@@ -49,6 +55,8 @@ const sounds = new Set(['GoRadar.wav', 'GoEnd.wav', 'MsgArrived.wav', 'Button.wa
+ const emoticons = new Set(['smiling.bmp', 'winking.bmp', 'heart.bmp']);
+ const radarSkin = new Set(['Go.bmp', 'IncomingMsgBlnk.bmp']);
+ const waitingSessions = new Set();
++const canonicalPaths = new Set(['/classic', '/mobile', '/admin']);
++const settings = () => store().operations.settings().values;
+ const mobileOptions = {
+     mood: mobileMoods.map(([value]) => value),
+     intention: mobileIntentions.map(([value]) => value),
+@@ -64,7 +72,7 @@ function publicProfile({ id, name, mood, site, topic, status, gender, avatar_id
+ }
+ 
+ function activePeople() {
+-    return [...demoProfiles, ...store().activePeople()];
++    return [...(settings().demoProfiles ? demoProfiles : []), ...store().activePeople()];
+ }
+ 
+ function readMessages(owner, before, peer) {
+@@ -116,10 +124,11 @@ async function waitForUpdate(response, token, owner, after) {
+     response.once('close', () => cancellation.abort());
+     waitingSessions.add(token);
+     try {
+-        const deadline = Date.now() + 15000;
++        const { pollSeconds, pollCheckMs } = settings();
++        const deadline = Date.now() + pollSeconds * 1000;
+         let revision = store().revision(owner);
+         while (!cancellation.signal.aborted && revision === after && Date.now() < deadline) {
+-            await wait(300, undefined, { signal: cancellation.signal }).catch(() => {});
++            await wait(Math.max(0, Math.min(pollCheckMs, deadline - Date.now())), undefined, { signal: cancellation.signal }).catch(() => {});
+             if (!cancellation.signal.aborted) revision = store().revision(owner);
+         }
+         if (cancellation.signal.aborted) return;
+@@ -149,8 +158,8 @@ async function handleRequest(request, response, publicOrigin) {
+     response.setHeader('Content-Security-Policy',
+         "default-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'");
+     try {
+-        if (request.method === 'GET' && url.pathname === '/mobile') {
+-            response.writeHead(308, { Location: '/mobile/' });
++        if (['GET', 'HEAD'].includes(request.method) && canonicalPaths.has(url.pathname)) {
++            response.writeHead(308, { Location: url.pathname + '/' + url.search });
+             return response.end();
+         }
+         const entry = staticFiles[url.pathname];
+@@ -158,12 +167,12 @@ async function handleRequest(request, response, publicOrigin) {
+             response.setHeader('Cache-Control', 'no-store');
+             return send(response, 200, { database: 'sqlite', connected: store().health() });
+         }
+-        if (request.method === 'GET' && entry && Object.hasOwn(staticFiles, url.pathname)) {
++        if (['GET', 'HEAD'].includes(request.method) && entry && Object.hasOwn(staticFiles, url.pathname)) {
+             const [file, type] = entry;
+             const bytes = await readFile(new URL(file, import.meta.url));
+-            if (url.pathname === '/' || url.pathname.startsWith('/mobile/')) response.setHeader('Cache-Control', 'no-cache');
+-            response.writeHead(200, { 'Content-Type': type });
+-            response.end(bytes);
++            if (type.startsWith('text/')) response.setHeader('Cache-Control', 'no-cache');
++            response.writeHead(200, { 'Content-Type': type, 'Content-Length': bytes.length });
++            response.end(request.method === 'HEAD' ? undefined : bytes);
+             return;
+         }
+         const sound = url.pathname.slice('/sound/'.length);
+@@ -199,28 +208,39 @@ async function handleRequest(request, response, publicOrigin) {
+             return;
+         }
+         response.setHeader('Cache-Control', 'no-store');
++        if (!url.pathname.startsWith('/api/')) return send(response, 404, { error: 'Page not found.' });
++        if (request.method === 'GET' && url.pathname === '/api/site') {
++            const { siteName, headline, intro, registration } = settings();
++            return send(response, 200, { siteName, headline, intro, registration });
++        }
+         if (request.method === 'POST' && ['/api/login', '/api/register'].includes(url.pathname)) {
+             const { email, password, name, gender = '' } = await jsonBody(request);
+             const register = url.pathname === '/api/register';
++            const config = settings();
++            if (register && !config.registration) return send(response, 403, { error: 'Registration is closed.' });
+             const address = normalizeEmail(email);
+             const nickname = clean(name, 32);
+             if (address.length > 254 || !/^[^\s@]+@[^\s@]+$/.test(address) || typeof password !== 'string' ||
+-                !password || password.length > 128 || (register && password.length < 8)) {
+-                return send(response, 400, { error: 'Unesi ispravnu email adresu i lozinku (najmanje 8 znakova pri registraciji).' });
++                !password || password.length > 128 || (register && password.length < config.passwordMinLength)) {
++                return send(response, 400, { error: register ? `Enter a valid email and a password with at least ${config.passwordMinLength} characters.` : 'Enter your email and password.' });
+             }
+             if (register && !nickname) return send(response, 400, { error: 'Unesi nadimak.' });
+             if (register && gender !== '' && !filters.gender[2].includes(gender)) {
+                 return send(response, 400, { error: 'Izaberi ponuđenu vrednost za pol.' });
+             }
+             const action = register ? 'register' : 'login';
+-            if (!store().countAttempt(rateKey(action, request.socket.remoteAddress ?? 'proxy'), register ? 20 : 120, 300000) ||
+-                !store().countAttempt(rateKey(action, address), register ? 4 : 10, 300000)) {
+-                response.setHeader('Retry-After', '300');
++            const sourceLimit = register ? config.registrationSourceLimit : config.loginSourceLimit;
++            const accountLimit = register ? config.registrationAccountLimit : config.loginAccountLimit;
++            const windowMs = config.authWindowSeconds * 1000;
++            if (!store().countAttempt(rateKey(action, request.socket.remoteAddress ?? 'proxy'), sourceLimit, windowMs) ||
++                !store().countAttempt(rateKey(action, address), accountLimit, windowMs)) {
++                response.setHeader('Retry-After', String(config.authWindowSeconds));
+                 return send(response, 429, { error: 'Previše pokušaja. Pokušaj ponovo za nekoliko minuta.' });
+             }
+             if (register) {
+-                const profile = await hashPassword(password).then(passwordHash =>
+-                    store().register({ id: randomUUID(), email: address, name: nickname, gender, passwordHash }));
++                const passwordHash = await hashPassword(password);
++                if (!settings().registration) return send(response, 403, { error: 'Registration is closed.' });
++                const profile = store().register({ id: randomUUID(), email: address, name: nickname, gender, passwordHash });
+                 if (!profile) return send(response, 409, { error: 'Nalog sa ovom adresom već postoji.' });
+                 return send(response, 201, { ...profile, token: store().createSession(profile.id) });
+             }
+@@ -229,6 +249,7 @@ async function handleRequest(request, response, publicOrigin) {
+             const profile = valid ? store().profile(account.id) : null;
+             if (!profile) return send(response, 401, { error: 'Email adresa ili lozinka nisu ispravne.' });
+             if (upgrade) store().upgradePassword(account.id, account.password_hash, await hashPassword(password));
++            if (!store().account(address)) return send(response, 401, { error: 'Incorrect email or password.' });
+             return send(response, 200, { ...profile, token: store().createSession(profile.id) });
+         }
+         const key = request.headers.authorization?.replace(/^Bearer /, '');
+@@ -239,6 +260,9 @@ async function handleRequest(request, response, publicOrigin) {
+         const session = store().getSession(key);
+         if (!session) return send(response, 401, { error: 'Sesija je istekla. Prijavi se ponovo.' });
+         store().touchSession(key);
++        if (url.pathname.startsWith('/api/admin/')) {
++            return await serveAdmin({ request, response, url, operations: store().operations, actor: session.id, send, jsonBody });
++        }
+         if (request.method === 'POST' && url.pathname === '/api/session') {
+             const profile = store().profile(session.id);
+             if (!profile) return send(response, 401, { error: 'Prijavi se ponovo.' });
+@@ -357,7 +381,14 @@ async function handleRequest(request, response, publicOrigin) {
+         }
+         if (request.method === 'POST' && url.pathname === '/api/messages') {
+             const data = await jsonBody(request);
+-            const text = clean(data.text, 1000);
++            const config = settings();
++            const text = typeof data.text === 'string' ? data.text.trim() : '';
++            if (text.length > config.messageMaxLength || text.includes('\0')) {
++                return send(response, 400, { error: `Enter at most ${config.messageMaxLength} characters.` });
++            }
++            if (demoProfiles.some(person => person.id === data.to) && !config.demoMessaging) {
++                return send(response, 403, { error: 'Demo messaging is disabled.' });
++            }
+             if (!text || !validPeer(data.to, session.id)) {
+                 return send(response, 400, { error: 'Izaberi sagovornika i unesi poruku.' });
+             }

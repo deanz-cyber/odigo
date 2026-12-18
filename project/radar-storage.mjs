@@ -1,0 +1,454 @@
+import { DatabaseSync } from 'node:sqlite';
+import { createHash, randomBytes } from 'node:crypto';
+import { chmodSync, mkdirSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { filters, finderVisibility, normalizePresenceStatus, offlineStatus, presenceStatuses } from './radar-filters.mjs';
+import { maxAvatarId } from './radar-avatars.mjs';
+import { openOperations, operationsSchema } from './operations/admin.mjs';
+
+export const profileFields = ['id', 'name', 'topic', 'avatar_id', 'visibility', ...Object.keys(filters)];
+const editableFields = new Set(profileFields.filter(field => field !== 'id' && field !== 'name'));
+const profileProjection = profileFields.join(', ');
+const activeSessionOwners = 'SELECT owner_id FROM sessions WHERE last_used >= ?';
+const schemaVersion = 4;
+const demoPeer = /^demo-[1-4]$/;
+
+export function databasePath() {
+    if (process.env.RADAR_DB_PATH === ':memory:') return ':memory:';
+    const directory = process.env.LOCALAPPDATA
+        ? join(process.env.LOCALAPPDATA, 'RadarChat', 'data')
+        : join(homedir(), '.radar-chat');
+    return resolve(process.env.RADAR_DB_PATH || join(directory, 'radar-chat.sqlite'));
+}
+
+const profileTable = name => `
+    CREATE TABLE IF NOT EXISTS ${name} (
+        id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+        name TEXT NOT NULL CHECK (length(trim(name)) BETWEEN 1 AND 32),
+        mood TEXT NOT NULL DEFAULT 'Tu sam',
+        site TEXT NOT NULL DEFAULT 'retro.example',
+        topic TEXT NOT NULL DEFAULT 'Druženje',
+        status TEXT NOT NULL DEFAULT 'Dostupan',
+        relationship TEXT NOT NULL DEFAULT '',
+        visibility INTEGER NOT NULL DEFAULT 1 CHECK (visibility IN (1,2)),
+        age TEXT NOT NULL DEFAULT '',
+        gender TEXT NOT NULL DEFAULT '',
+        region TEXT NOT NULL DEFAULT '',
+        language TEXT NOT NULL DEFAULT '',
+        occupation TEXT NOT NULL DEFAULT '',
+        intention TEXT NOT NULL DEFAULT '',
+        zodiac TEXT NOT NULL DEFAULT '',
+        avatar_id INTEGER CHECK (avatar_id BETWEEN 1 AND ${maxAvatarId}),
+        last_seen INTEGER
+    ) STRICT;
+`;
+
+const schema = `
+    CREATE TABLE IF NOT EXISTS accounts (
+        id TEXT PRIMARY KEY,
+        email TEXT UNIQUE,
+        password_hash TEXT,
+        created_at INTEGER NOT NULL,
+        disabled INTEGER NOT NULL DEFAULT 0 CHECK (disabled IN (0,1))
+    ) STRICT;
+    ${profileTable('profiles')}
+    CREATE INDEX IF NOT EXISTS profiles_presence ON profiles(last_seen);
+    CREATE TABLE IF NOT EXISTS messages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        sender_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+        recipient_id TEXT REFERENCES profiles(id) ON DELETE CASCADE,
+        demo_peer TEXT CHECK (demo_peer IN ('demo-1','demo-2','demo-3','demo-4')),
+        demo_reply INTEGER NOT NULL DEFAULT 0 CHECK (demo_reply IN (0,1)),
+        body TEXT NOT NULL CHECK (length(trim(body)) BETWEEN 1 AND 1000),
+        created_at INTEGER NOT NULL,
+        client_request_id TEXT,
+        UNIQUE (sender_id, client_request_id, demo_reply),
+        CHECK (
+            (recipient_id IS NOT NULL AND sender_id <> recipient_id AND demo_peer IS NULL AND demo_reply = 0)
+            OR (recipient_id IS NULL AND demo_peer IS NOT NULL)
+        )
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS messages_from ON messages(sender_id,id DESC);
+    CREATE INDEX IF NOT EXISTS messages_to ON messages(recipient_id,id DESC);
+    CREATE INDEX IF NOT EXISTS messages_demo ON messages(sender_id,demo_peer,id DESC) WHERE demo_reply = 1;
+    CREATE TABLE IF NOT EXISTS archives (
+        owner_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+        peer_id TEXT NOT NULL,
+        archived_at INTEGER NOT NULL,
+        PRIMARY KEY (owner_id, peer_id)
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS message_reads (
+        owner_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+        message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+        PRIMARY KEY (owner_id, message_id)
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS reads_message ON message_reads(message_id);
+    CREATE TABLE IF NOT EXISTS sessions (
+        token_hash TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+        last_used INTEGER NOT NULL
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS sessions_last_used ON sessions(last_used);
+    CREATE TABLE IF NOT EXISTS changes (
+        owner_id TEXT PRIMARY KEY REFERENCES profiles(id) ON DELETE CASCADE,
+        revision INTEGER NOT NULL
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS login_limits (
+        key TEXT PRIMARY KEY,
+        window_start INTEGER NOT NULL,
+        attempts INTEGER NOT NULL
+    ) STRICT;
+`;
+
+function tokenHash(token) {
+    return createHash('sha256').update(token).digest('hex');
+}
+
+export function openRadarStore(filename = databasePath()) {
+    if (filename !== ':memory:') mkdirSync(dirname(filename), { recursive: true, mode: 0o700 });
+    const db = new DatabaseSync(filename);
+    try {
+        if (filename !== ':memory:' && process.platform !== 'win32') chmodSync(filename, 0o600);
+        // Replacing profiles must not cascade to messages, sessions, or archives.
+        db.exec('PRAGMA foreign_keys = OFF; PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL;');
+        db.exec('BEGIN IMMEDIATE');
+        const version = db.prepare('PRAGMA user_version').get().user_version;
+        if (version > schemaVersion) throw new Error('Nepodržana verzija SQLite baze.');
+        if (version === 0) db.exec(schema);
+        if (version === 1 && !db.prepare('PRAGMA table_info(accounts)').all().some(column => column.name === 'disabled')) {
+            db.exec('ALTER TABLE accounts ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0 CHECK (disabled IN (0,1))');
+        }
+        if (version === 1 || version === 2) {
+            const previousFields = profileFields.filter(field => !['relationship', 'visibility'].includes(field)).join(', ');
+            db.exec(`
+                ${profileTable('profiles_next')}
+                INSERT INTO profiles_next (${previousFields}, last_seen)
+                    SELECT ${previousFields}, last_seen FROM profiles;
+                DROP TABLE profiles;
+                ALTER TABLE profiles_next RENAME TO profiles;
+                CREATE INDEX profiles_presence ON profiles(last_seen);
+            `);
+            if (db.prepare('PRAGMA foreign_key_check').get()) {
+                throw new Error('Nadogradnja galerije bi narušila veze u SQLite bazi.');
+            }
+        }
+        if (version === 3) {
+            db.exec(`ALTER TABLE profiles ADD COLUMN relationship TEXT NOT NULL DEFAULT '';
+                ALTER TABLE profiles ADD COLUMN visibility INTEGER NOT NULL DEFAULT 1 CHECK (visibility IN (1,2));`);
+        }
+        if (version > 0 && version < 4) {
+            db.prepare('UPDATE profiles SET status = ? WHERE status = ?').run(normalizePresenceStatus('Zauzet'), 'Zauzet');
+        }
+        // Additive table. Older Classic builds can still open this database.
+        db.exec(`
+            CREATE TABLE IF NOT EXISTS mobile_contacts (
+                owner_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+                peer_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+                PRIMARY KEY (owner_id, peer_id),
+                CHECK (owner_id <> peer_id)
+            ) STRICT;
+            CREATE INDEX IF NOT EXISTS mobile_contacts_peer ON mobile_contacts(peer_id);
+            CREATE TABLE IF NOT EXISTS mobile_contact_groups (
+                owner_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+                id TEXT NOT NULL,
+                name TEXT NOT NULL COLLATE NOCASE CHECK (length(name) BETWEEN 1 AND 40),
+                PRIMARY KEY (owner_id, id),
+                UNIQUE (owner_id, name)
+            ) STRICT;
+            CREATE TABLE IF NOT EXISTS mobile_contact_group_members (
+                owner_id TEXT NOT NULL,
+                group_id TEXT NOT NULL,
+                peer_id TEXT NOT NULL,
+                PRIMARY KEY (owner_id, group_id, peer_id),
+                FOREIGN KEY (owner_id, group_id) REFERENCES mobile_contact_groups(owner_id, id) ON DELETE CASCADE,
+                FOREIGN KEY (owner_id, peer_id) REFERENCES mobile_contacts(owner_id, peer_id) ON DELETE CASCADE
+            ) STRICT;
+            CREATE INDEX IF NOT EXISTS mobile_contact_group_peer ON mobile_contact_group_members(owner_id, peer_id);
+        `);
+        db.exec(`
+            CREATE TABLE IF NOT EXISTS remembered_logins (
+                token_hash TEXT PRIMARY KEY,
+                owner_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+                expires_at INTEGER NOT NULL
+            ) STRICT;
+            CREATE INDEX IF NOT EXISTS remembered_logins_owner ON remembered_logins(owner_id);
+        `);
+        db.exec(operationsSchema);
+        if (version !== schemaVersion) db.exec(`PRAGMA user_version = ${schemaVersion}`);
+        db.exec('COMMIT; PRAGMA foreign_keys = ON;');
+    } catch (error) {
+        db.close();
+        throw error;
+    }
+
+    const transaction = (action, write = true) => {
+        db.exec(write ? 'BEGIN IMMEDIATE' : 'BEGIN');
+        try {
+            const result = action();
+            db.exec('COMMIT');
+            return result;
+        } catch (error) {
+            db.exec('ROLLBACK');
+            throw error;
+        }
+    };
+    const bump = db.prepare(`INSERT INTO changes (owner_id, revision) VALUES (?, 1)
+        ON CONFLICT(owner_id) DO UPDATE SET revision = revision + 1`);
+    const bumpPresence = db.prepare(`INSERT INTO changes (owner_id, revision)
+        SELECT id, 1 FROM profiles WHERE id = ? OR id IN (${activeSessionOwners})
+        ON CONFLICT(owner_id) DO UPDATE SET revision = revision + 1`);
+    const operations = openOperations(db, transaction, bumpPresence);
+    const sessionIdle = () => operations.settings().values.sessionIdleMinutes * 60_000;
+    const listGroups = owner => db.prepare(`SELECT g.id, g.name, m.peer_id
+        FROM mobile_contact_groups g LEFT JOIN mobile_contact_group_members m
+        ON m.owner_id = g.owner_id AND m.group_id = g.id
+        WHERE g.owner_id = ? ORDER BY g.name, g.id, m.peer_id`).all(owner);
+
+    const profile = db.prepare(`SELECT ${profileProjection} FROM profiles WHERE id = ?`);
+    const newMessage = db.prepare(`INSERT INTO messages
+        (sender_id, recipient_id, demo_peer, demo_reply, body, created_at, client_request_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(sender_id, client_request_id, demo_reply) DO NOTHING`);
+    const unarchive = db.prepare('DELETE FROM archives WHERE owner_id = ? AND peer_id = ?');
+    const readWhere = `m.id <= ? AND ((m.recipient_id = ? AND m.sender_id = ?)
+        OR (m.sender_id = ? AND m.demo_peer = ? AND m.demo_reply = 1))`;
+
+    return {
+        operations,
+        close: () => db.close(),
+        health: () => db.prepare('SELECT 1 AS ok').get().ok === 1,
+        readSnapshot: action => transaction(action, false),
+        profile: id => profile.get(id),
+        account: email => db.prepare('SELECT id,password_hash FROM accounts WHERE email = ? AND disabled = 0').get(email),
+        upgradePassword: (id, previous, hash) => db.prepare(
+            'UPDATE accounts SET password_hash = ? WHERE id = ? AND password_hash = ?').run(hash, id, previous),
+        register({ id, email, name, gender = '', passwordHash }) {
+            return transaction(() => {
+                const inserted = db.prepare(`INSERT INTO accounts (id, email, password_hash, created_at) VALUES (?, ?, ?, ?)
+                    ON CONFLICT(email) DO NOTHING`).run(id, email, passwordHash, Date.now());
+                if (!inserted.changes) return null;
+                db.prepare('INSERT INTO profiles (id, name, gender) VALUES (?, ?, ?)').run(id, name, gender);
+                return profile.get(id);
+            });
+        },
+        countAttempt(key, max, windowMs) {
+            const now = Date.now();
+            const { attempts } = db.prepare(`INSERT INTO login_limits VALUES (?, ?, 1)
+                ON CONFLICT(key) DO UPDATE SET
+                    attempts = CASE WHEN window_start <= ? THEN 1 ELSE min(attempts + 1, ?) END,
+                    window_start = CASE WHEN window_start <= ? THEN excluded.window_start ELSE window_start END
+                RETURNING attempts`).get(key, now, now - windowMs, max + 1, now - windowMs);
+            if (attempts === 1) db.prepare('DELETE FROM login_limits WHERE window_start < ?').run(now - 86400000);
+            return attempts <= max;
+        },
+        createSession(id, impersonated = false) {
+            const token = (impersonated ? 'imp.' : '') + randomBytes(32).toString('base64url');
+            const now = Date.now();
+            db.prepare('DELETE FROM sessions WHERE last_used < ?').run(now - sessionIdle());
+            db.prepare('INSERT INTO sessions VALUES (?, ?, ?)').run(tokenHash(token), id, now);
+            return token;
+        },
+        getSession(token) {
+            if (!token || !/^(?:imp\.)?[\w-]{43}$/.test(token)) return null;
+            const now = Date.now();
+            return db.prepare('SELECT owner_id AS id FROM sessions JOIN accounts ON accounts.id = sessions.owner_id WHERE token_hash = ? AND last_used >= ? AND disabled = 0')
+                .get(tokenHash(token), now - sessionIdle()) ?? null;
+        },
+        touchSession(token) {
+            const now = Date.now();
+            db.prepare('UPDATE sessions SET last_used = ? WHERE token_hash = ? AND last_used BETWEEN ? AND ?')
+                .run(now, tokenHash(token), now - sessionIdle(), now - 15000);
+        },
+        logout(token) {
+            if (token) db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(tokenHash(token));
+        },
+        rememberLogin(id, maxAge) {
+            const token = randomBytes(32).toString('base64url');
+            const now = Date.now();
+            db.prepare('DELETE FROM remembered_logins WHERE expires_at <= ?').run(now);
+            db.prepare('INSERT INTO remembered_logins VALUES (?, ?, ?)').run(tokenHash(token), id, now + maxAge * 1000);
+            return token;
+        },
+        rememberedAccount(token) {
+            if (!token) return null;
+            return db.prepare(`SELECT owner_id AS id FROM remembered_logins JOIN accounts ON accounts.id = owner_id
+                WHERE token_hash = ? AND expires_at > ? AND disabled = 0`).get(tokenHash(token), Date.now()) ?? null;
+        },
+        forgetLogin(token) {
+            if (token) db.prepare('DELETE FROM remembered_logins WHERE token_hash = ?').run(tokenHash(token));
+        },
+        touchPresence(id) {
+            const now = Date.now();
+            db.prepare('UPDATE profiles SET last_seen = ? WHERE id = ? AND (last_seen IS NULL OR last_seen < ?)')
+                .run(now, id, now - operations.settings().values.presenceWriteSeconds * 1000);
+        },
+        activePeople() {
+            return db.prepare(`SELECT ${profileProjection} FROM profiles
+                WHERE id IN (${activeSessionOwners}) AND id NOT IN (SELECT id FROM accounts WHERE disabled = 1)
+                    AND status <> ? AND visibility = ? ORDER BY name,id`)
+                .all(Date.now() - sessionIdle(), offlineStatus, finderVisibility.visible);
+        },
+        contacts(owner) {
+            return db.prepare(`SELECT p.id, p.name, p.avatar_id,
+                CASE WHEN p.id IN (${activeSessionOwners}) AND p.visibility = ? THEN p.status ELSE ? END AS status
+                FROM mobile_contacts AS c JOIN profiles AS p ON p.id = c.peer_id
+                JOIN accounts AS a ON a.id = p.id WHERE c.owner_id = ? AND a.disabled = 0
+                ORDER BY p.name COLLATE NOCASE, p.id`)
+                .all(Date.now() - sessionIdle(), finderVisibility.visible, offlineStatus, owner);
+        },
+        setContact(owner, peer, saved) {
+            return transaction(() => {
+                if (!saved) {
+                    const result = db.prepare('DELETE FROM mobile_contacts WHERE owner_id = ? AND peer_id = ?').run(owner, peer);
+                    if (result.changes) bump.run(owner);
+                    return true;
+                }
+                if (!db.prepare('SELECT id FROM accounts WHERE id = ? AND disabled = 0').get(peer)) return false;
+                const result = db.prepare('INSERT OR IGNORE INTO mobile_contacts VALUES (?, ?)').run(owner, peer);
+                if (result.changes) bump.run(owner);
+                return true;
+            });
+        },
+        contactGroups(owner, change) {
+            return change ? transaction(() => {
+                const { action, id, name, peer, member } = change;
+                let result;
+                if (action === 'create' || action === 'rename') {
+                    const duplicate = db.prepare(`SELECT id FROM mobile_contact_groups
+                        WHERE owner_id = ? AND name = ? AND id <> ?`).get(owner, name, id);
+                    if (duplicate) return { conflict: true };
+                }
+                if (action === 'create') {
+                    result = db.prepare(`INSERT INTO mobile_contact_groups VALUES (?, ?, ?)`).run(owner, id, name);
+                } else if (action === 'rename') {
+                    result = db.prepare(`UPDATE mobile_contact_groups SET name = ? WHERE owner_id = ? AND id = ?`)
+                        .run(name, owner, id);
+                    if (!result.changes) return null;
+                } else if (action === 'remove') {
+                    result = db.prepare(`DELETE FROM mobile_contact_groups WHERE owner_id = ? AND id = ?`).run(owner, id);
+                    if (!result.changes) return null;
+                } else {
+                    const group = db.prepare('SELECT 1 FROM mobile_contact_groups WHERE owner_id = ? AND id = ?').get(owner, id);
+                    const contact = db.prepare('SELECT 1 FROM mobile_contacts WHERE owner_id = ? AND peer_id = ?').get(owner, peer);
+                    if (!group || !contact) return null;
+                    result = member
+                        ? db.prepare('INSERT OR IGNORE INTO mobile_contact_group_members VALUES (?, ?, ?)').run(owner, id, peer)
+                        : db.prepare(`DELETE FROM mobile_contact_group_members WHERE owner_id = ? AND group_id = ? AND peer_id = ?`)
+                            .run(owner, id, peer);
+                }
+                if (result.changes) bump.run(owner);
+                return listGroups(owner);
+            }) : listGroups(owner);
+        },
+        updateProfile(id, changes) {
+            const fields = Object.keys(changes).filter(field => editableFields.has(field));
+            if (!fields.length) return profile.get(id);
+            return transaction(() => {
+                const previous = profile.get(id);
+                const updated = db.prepare(`UPDATE profiles SET ${fields.map(field => `${field} = ?`).join(', ')}
+                    WHERE id = ? RETURNING ${profileProjection}`).get(...fields.map(field => changes[field]), id);
+                if (updated && (updated.status !== previous.status || updated.visibility !== previous.visibility)) {
+                    bumpPresence.run(id, Date.now() - sessionIdle());
+                }
+                return updated;
+            });
+        },
+        messages(owner, before = Number.MAX_SAFE_INTEGER, peer = null) {
+            const pageSize = operations.settings().values.messagePageSize;
+            let scope = '(m.sender_id = ? OR m.recipient_id = ?)';
+            let participants = [owner, owner];
+            if (peer && demoPeer.test(peer)) {
+                scope = 'm.sender_id = ? AND m.demo_peer = ?';
+                participants = [owner, peer];
+            } else if (peer) {
+                scope = '((m.sender_id = ? AND m.recipient_id = ?) OR (m.sender_id = ? AND m.recipient_id = ?))';
+                participants = [owner, peer, peer, owner];
+            }
+            const rows = db.prepare(`SELECT m.*, sender.name AS sender_name, sender.avatar_id AS sender_avatar,
+                    recipient.name AS recipient_name, recipient.avatar_id AS recipient_avatar
+                FROM messages m JOIN profiles sender ON sender.id = m.sender_id
+                LEFT JOIN profiles recipient ON recipient.id = m.recipient_id
+                WHERE m.id < ? AND ${scope} ORDER BY m.id DESC LIMIT ?`)
+                .all(before, ...participants, pageSize + 1);
+            return { rows: rows.slice(0, pageSize).reverse(), historyBefore: rows.length > pageSize ? rows[pageSize - 1].id : null };
+        },
+        sendMessage(owner, peer, text, requestId) {
+            return transaction(() => {
+                const demo = demoPeer.test(peer);
+                if (!demo && !db.prepare('SELECT 1 FROM accounts WHERE id = ? AND disabled = 0').get(peer)) return false;
+                const now = Date.now();
+                if (!newMessage.run(owner, demo ? null : peer, demo ? peer : null, 0, text, now, requestId).changes) return true;
+                if (demo) {
+                    newMessage.run(owner, null, peer, 1, 'Ovo je probni odgovor iz demo profila.', now, requestId);
+                    unarchive.run(owner, peer);
+                } else {
+                    unarchive.run(peer, owner);
+                    bump.run(peer);
+                }
+                bump.run(owner);
+                return true;
+            });
+        },
+        unread(owner) {
+            return db.prepare(`WITH incoming AS (
+                SELECT id, sender_id AS peer FROM messages WHERE recipient_id = ?
+                UNION ALL SELECT id, demo_peer FROM messages WHERE sender_id = ? AND demo_reply = 1
+            )
+            SELECT incoming.peer, profile.name, profile.avatar_id, count(*) AS count, max(incoming.id) AS latestId
+            FROM incoming LEFT JOIN profiles profile ON profile.id = incoming.peer
+            WHERE NOT EXISTS (SELECT 1 FROM message_reads receipt WHERE receipt.owner_id = ? AND receipt.message_id = incoming.id)
+            GROUP BY incoming.peer, profile.name, profile.avatar_id ORDER BY max(incoming.id)`).all(owner, owner, owner);
+        },
+        markRead(owner, peer, through) {
+            return transaction(() => {
+                const { changes: affected } = db.prepare(`INSERT INTO message_reads (owner_id, message_id)
+                    SELECT ?, m.id FROM messages m WHERE ${readWhere} ON CONFLICT DO NOTHING`)
+                    .run(owner, through, owner, peer, owner, peer);
+                if (affected) bump.run(owner);
+                return affected;
+            });
+        },
+        archived(owner) {
+            return db.prepare('SELECT peer_id FROM archives WHERE owner_id = ?').all(owner).map(row => row.peer_id);
+        },
+        setArchived(owner, peer, archived) {
+            transaction(() => {
+                if (archived) db.prepare(`INSERT INTO archives VALUES (?, ?, ?)
+                    ON CONFLICT(owner_id, peer_id) DO NOTHING`).run(owner, peer, Date.now());
+                else unarchive.run(owner, peer);
+                bump.run(owner);
+            });
+        },
+        revision: owner => db.prepare('SELECT revision FROM changes WHERE owner_id = ?').get(owner)?.revision ?? 0,
+        importSnapshot(snapshot) {
+            const groups = [
+                ['accounts', ['id', 'email', 'password_hash', 'created_at', 'disabled']],
+                ['profiles', profileFields],
+                ['messages', ['id', 'sender_id', 'recipient_id', 'demo_peer', 'demo_reply', 'body', 'created_at', 'client_request_id']],
+                ['archives', ['owner_id', 'peer_id', 'archived_at']],
+                ['message_reads', ['owner_id', 'message_id']],
+            ];
+            return transaction(() => {
+                if (db.prepare('SELECT 1 FROM accounts LIMIT 1').get()) {
+                    throw new Error('Uvoz zahteva praznu ciljnu bazu. Postojeći podaci su sačuvani.');
+                }
+                for (const [table, columns] of groups) {
+                    const insert = db.prepare(`INSERT INTO ${table} (${columns.join(',')})
+                        VALUES (${columns.map(() => '?').join(',')})`);
+                    for (const row of snapshot[table]) {
+                        const values = table === 'profiles' ? {
+                            ...row,
+                            status: normalizePresenceStatus(row.status) ?? presenceStatuses[0].label,
+                            relationship: row.relationship ?? '',
+                            visibility: row.visibility ?? finderVisibility.visible,
+                        } : row;
+                        insert.run(...columns.map(column => values[column] ?? null));
+                    }
+                }
+                if (db.prepare('PRAGMA foreign_key_check').get()) throw new Error('Uvoz ne prolazi proveru veza između podataka.');
+                return Object.fromEntries(groups.map(([table]) => [table, db.prepare(`SELECT count(*) AS count FROM ${table}`).get().count]));
+            });
+        },
+    };
+}

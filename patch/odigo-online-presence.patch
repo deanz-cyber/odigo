@@ -1,0 +1,117 @@
+--- a/server.mjs
++++ b/server.mjs
+@@ -249,6 +249,8 @@
+             if (after !== null && (!Number.isSafeInteger(after) || after < 0)) {
+                 return send(response, 400, { error: 'Zahtev za osvežavanje nije ispravan.' });
+             }
++            // The authenticated long poll also keeps presence fresh when background tabs delay sync.
++            store().touchPresence(session.id);
+             return await waitForUpdate(response, key, session.id, after);
+         }
+         if (request.method === 'POST' && url.pathname === '/api/sync') {
+--- a/radar-storage.mjs
++++ b/radar-storage.mjs
+@@ -10,6 +10,8 @@
+ const editableFields = new Set(profileFields.filter(field => field !== 'id' && field !== 'name'));
+ const profileProjection = profileFields.join(', ');
+ const sessionIdle = 30 * 60 * 1000;
++const presenceLifetime = 120_000;
++const presenceWriteInterval = 15_000;
+ const pageSize = 100;
+ const schemaVersion = 4;
+ const demoPeer = /^demo-[1-4]$/;
+@@ -254,12 +256,12 @@
+         touchPresence(id) {
+             const now = Date.now();
+             db.prepare('UPDATE profiles SET last_seen = ? WHERE id = ? AND (last_seen IS NULL OR last_seen < ?)')
+-                .run(now, id, now - 15000);
++                .run(now, id, now - presenceWriteInterval);
+         },
+         activePeople() {
+             return db.prepare(`SELECT ${profileProjection} FROM profiles WHERE last_seen >= ?
+                 AND status <> ? AND visibility = ? ORDER BY name,id`)
+-                .all(Date.now() - 45000, offlineStatus, finderVisibility.visible);
++                .all(Date.now() - presenceLifetime, offlineStatus, finderVisibility.visible);
+         },
+         contacts(owner) {
+             return db.prepare(`SELECT p.id, p.name, p.avatar_id,
+@@ -267,7 +269,7 @@
+                 FROM mobile_contacts AS c JOIN profiles AS p ON p.id = c.peer_id
+                 JOIN accounts AS a ON a.id = p.id WHERE c.owner_id = ? AND a.disabled = 0
+                 ORDER BY p.name COLLATE NOCASE, p.id`)
+-                .all(Date.now() - 45000, finderVisibility.visible, offlineStatus, owner);
++                .all(Date.now() - presenceLifetime, finderVisibility.visible, offlineStatus, owner);
+         },
+         setContact(owner, peer, saved) {
+             return transaction(() => {
+@@ -321,7 +323,7 @@
+                 const updated = db.prepare(`UPDATE profiles SET ${fields.map(field => `${field} = ?`).join(', ')}
+                     WHERE id = ? RETURNING ${profileProjection}`).get(...fields.map(field => changes[field]), id);
+                 if (updated && (updated.status !== previous.status || updated.visibility !== previous.visibility)) {
+-                    bumpPresence.run(id, Date.now() - 45000);
++                    bumpPresence.run(id, Date.now() - presenceLifetime);
+                 }
+                 return updated;
+             });
+--- a/mobile/tests/server.mjs
++++ b/mobile/tests/server.mjs
+@@ -7,9 +7,10 @@
+ 
+ export async function startTestServer() {
+     const directory = await mkdtemp(join(tmpdir(), 'odigo-mobile-test-'));
++    const database = join(directory, 'test.sqlite');
+     const child = spawn(process.execPath, ['server.mjs'], {
+         cwd: new URL('../../', import.meta.url), stdio: ['ignore', 'pipe', 'pipe'],
+-        env: { ...process.env, RADAR_PORT: '0', RADAR_DB_PATH: join(directory, 'test.sqlite'), RADAR_LAN_IP: '' },
++        env: { ...process.env, RADAR_PORT: '0', RADAR_DB_PATH: database, RADAR_LAN_IP: '' },
+     });
+     const lines = createInterface({ input: child.stdout });
+     let stderr = '';
+@@ -23,7 +24,7 @@
+         base = new URL(line.slice('Radar Chat: '.length)).origin;
+     } catch (error) { child.kill(); await rm(directory, { recursive: true, force: true }); throw error; }
+     return {
+-        base,
++        base, database,
+         async close() { child.kill(); await closed; await rm(directory, { recursive: true, force: true }); },
+     };
+ }
+--- a/mobile/tests/api.test.mjs
++++ b/mobile/tests/api.test.mjs
+@@ -1,4 +1,5 @@
+ import assert from 'node:assert/strict';
++import { DatabaseSync } from 'node:sqlite';
+ import { randomUUID } from 'node:crypto';
+ import { after, before, test } from 'node:test';
+ import { post, register, startTestServer } from './server.mjs';
+@@ -114,3 +115,30 @@
+     assert.deepEqual(await (await post(server.base, route, { action: 'remove', id: group.id }, alice.token)).json(), []);
+     assert.deepEqual((await (await post(server.base, 'mobile/contacts', {}, alice.token)).json()).map(person => person.id), [bob.id]);
+ });
++
++
++test('Presence survives delayed sync, renews on authenticated long polling and expires when disconnected', async () => {
++    const viewer = await register(server.base, 'Presence viewer');
++    const peer = await register(server.base, 'Presence peer');
++    const db = new DatabaseSync(server.database);
++    const radar = async () => (await post(server.base, 'radar', { includeDemo: false }, viewer.token)).json();
++    const containsPeer = rows => rows.some(person => person.id === peer.id);
++    const agePresence = age => db.prepare('UPDATE profiles SET last_seen = ? WHERE id = ?')
++        .run(Date.now() - age, peer.id);
++    try {
++        assert.equal(containsPeer(await radar()), false);
++        agePresence(65_000);
++        assert.equal(containsPeer(await radar()), true);
++        agePresence(121_000);
++        assert.equal(containsPeer(await radar()), false);
++        assert.equal((await post(server.base, 'updates', { after: -1 }, peer.token)).status, 400);
++        assert.equal(containsPeer(await radar()), false);
++        assert.equal((await post(server.base, 'updates', { after: null }, peer.token)).status, 200);
++        assert.equal(containsPeer(await radar()), true);
++        await post(server.base, 'mobile/presence', { visibility: 2 }, peer.token);
++        assert.equal((await post(server.base, 'updates', { after: null }, peer.token)).status, 200);
++        assert.equal(containsPeer(await radar()), false);
++    } finally {
++        db.close();
++    }
++});

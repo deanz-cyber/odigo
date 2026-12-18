@@ -1,0 +1,226 @@
+--- a/server.mjs
++++ b/server.mjs
+@@ -6,7 +6,8 @@
+ import { pathToFileURL } from 'node:url';
+ import { isIPv4 } from 'node:net';
+ import { setTimeout as wait } from 'node:timers/promises';
+-import { filters, topics } from './radar-filters.mjs';
++import { filters, finderVisibility, topics } from './radar-filters.mjs';
++import { mobileMoods, mobileIntentions } from './radar-mobile-options.mjs';
+ import { hasGalleryAvatar } from './radar-avatars.mjs';
+ import { hashPassword, normalizeEmail, rateKey, verifyPassword } from './radar-auth.mjs';
+ import { openRadarStore } from './radar-storage.mjs';
+@@ -25,6 +26,13 @@
+ const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+ const staticFiles = {
+     '/': ['index.html', 'text/html; charset=utf-8'],
++    '/mobile/': ['mobile/dist/index.html', 'text/html; charset=utf-8'],
++    '/mobile/app.js': ['mobile/dist/app.js', 'text/javascript; charset=utf-8'],
++    '/mobile/index.css': ['mobile/dist/index.css', 'text/css; charset=utf-8'],
++    '/mobile/wordmark.png': ['mobile/dist/wordmark.png', 'image/png'],
++    '/mobile/sprites.png': ['mobile/dist/sprites.png', 'image/png'],
++    '/mobile/icon-192.png': ['mobile/dist/icon-192.png', 'image/png'],
++    '/mobile/icon-512.png': ['mobile/dist/icon-512.png', 'image/png'],
+     '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
+     '/radar-realtime.mjs': ['radar-realtime.mjs', 'text/javascript; charset=utf-8'],
+     '/radar-filters.mjs': ['radar-filters.mjs', 'text/javascript; charset=utf-8'],
+@@ -41,6 +49,10 @@
+ const emoticons = new Set(['smiling.bmp', 'winking.bmp', 'heart.bmp']);
+ const radarSkin = new Set(['Go.bmp', 'IncomingMsgBlnk.bmp']);
+ const waitingSessions = new Set();
++const mobileOptions = {
++    mood: mobileMoods.map(([value]) => value),
++    intention: mobileIntentions.map(([value]) => value),
++};
+ 
+ function send(response, status, data) {
+     response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+@@ -137,6 +149,10 @@
+     response.setHeader('Content-Security-Policy',
+         "default-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'");
+     try {
++        if (request.method === 'GET' && url.pathname === '/mobile') {
++            response.writeHead(308, { Location: '/mobile/' });
++            return response.end();
++        }
+         const entry = staticFiles[url.pathname];
+         if (request.method === 'GET' && url.pathname === '/api/backend-status') {
+             response.setHeader('Cache-Control', 'no-store');
+@@ -145,7 +161,7 @@
+         if (request.method === 'GET' && entry && Object.hasOwn(staticFiles, url.pathname)) {
+             const [file, type] = entry;
+             const bytes = await readFile(new URL(file, import.meta.url));
+-            if (url.pathname === '/') response.setHeader('Cache-Control', 'no-cache');
++            if (url.pathname === '/' || url.pathname.startsWith('/mobile/')) response.setHeader('Cache-Control', 'no-cache');
+             response.writeHead(200, { 'Content-Type': type });
+             response.end(bytes);
+             return;
+@@ -272,12 +288,49 @@
+             store().setArchived(session.id, peer, archived);
+             return send(response, 200, { archived });
+         }
+-        if (request.method === 'POST' && url.pathname === '/api/presence') {
++        if (request.method === 'POST' && url.pathname === '/api/mobile/contacts') {
++            const { peer, saved } = await jsonBody(request);
++            if (peer !== undefined &&
++                (typeof peer !== 'string' || !uuid.test(peer) || peer === session.id || typeof saved !== 'boolean' ||
++                    !store().setContact(session.id, peer, saved))) {
++                return send(response, 400, { error: 'Contact unavailable.' });
++            }
++            return send(response, 200, store().contacts(session.id).map(publicProfile));
++        }
++        if (request.method === 'POST' && url.pathname === '/api/mobile/groups') {
++            const { action = 'list', id, name, peer, member } = await jsonBody(request);
++            const title = typeof name === 'string' ? name.normalize('NFC').trim() : '';
++            const uuidValue = value => typeof value === 'string' && uuid.test(value);
++            if (!['list', 'create', 'rename', 'remove', 'membership'].includes(action) ||
++                (['rename', 'remove', 'membership'].includes(action) && !uuidValue(id)) ||
++                ((action === 'create' || action === 'rename') && (!title || title.length > 40)) ||
++                (action === 'membership' && (!uuidValue(peer) || typeof member !== 'boolean'))) {
++                return send(response, 400, { error: 'Invalid contact group request.' });
++            }
++            const change = action === 'list' ? undefined :
++                { action, id: action === 'create' ? randomUUID() : id, name: title, peer, member };
++            const rows = store().contactGroups(session.id, change);
++            if (!rows) return send(response, 404, { error: 'Contact group or member unavailable.' });
++            if (rows.conflict) return send(response, 409, { error: 'This group name already exists.' });
++            const groups = new Map();
++            for (const { id, name, peer_id } of rows) {
++                if (!groups.has(id)) groups.set(id, { id, name, members: [] });
++                if (peer_id) groups.get(id).members.push(peer_id);
++            }
++            return send(response, 200, [...groups.values()]);
++        }
++        if (request.method === 'POST' && ['/api/presence', '/api/mobile/presence'].includes(url.pathname)) {
+             const data = await jsonBody(request);
+             const updates = Object.fromEntries(Object.entries(filters)
+                 .filter(([key, [, , options]]) => options.includes(data[key]) ||
+                     (data[key] === '' && !['site', 'mood', 'status'].includes(key)))
+                 .map(([key]) => [key, data[key]]));
++            if (url.pathname === '/api/mobile/presence') {
++                if (Object.values(finderVisibility).includes(data.visibility)) updates.visibility = data.visibility;
++                for (const [field, values] of Object.entries(mobileOptions)) {
++                    if (values.includes(data[field])) updates[field] = data[field];
++                }
++            }
+             if (data.status === '') updates.status = 'Dostupan';
+             if (topics.includes(data.topic)) updates.topic = data.topic;
+             if (Object.hasOwn(data, 'avatar_id')) {
+@@ -292,8 +345,10 @@
+         if (request.method === 'POST' && url.pathname === '/api/radar') {
+             const data = await jsonBody(request);
+             const requestedTopics = Array.isArray(data.topics) ? topics.filter(topic => data.topics.includes(topic)) : [];
+-            const criteria = Object.entries(filters).filter(([key, [, , options]]) => options.includes(data[key]));
++            const criteria = Object.entries(filters).filter(([key, [, , options]]) =>
++                options.includes(data[key]) || mobileOptions[key]?.includes(data[key]));
+             const matches = activePeople().filter(person => person.id !== session.id &&
++                (data.includeDemo !== false || !person.demo) &&
+                 (!requestedTopics.length || requestedTopics.includes(person.topic)) &&
+                 criteria.every(([key]) => person[key] === data[key]));
+             return send(response, 200, matches.map(publicProfile));
+--- a/radar-storage.mjs
++++ b/radar-storage.mjs
+@@ -140,6 +140,32 @@
+         if (version > 0 && version < 4) {
+             db.prepare('UPDATE profiles SET status = ? WHERE status = ?').run(normalizePresenceStatus('Zauzet'), 'Zauzet');
+         }
++        // Additive table. Older Classic builds can still open this database.
++        db.exec(`
++            CREATE TABLE IF NOT EXISTS mobile_contacts (
++                owner_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
++                peer_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
++                PRIMARY KEY (owner_id, peer_id),
++                CHECK (owner_id <> peer_id)
++            ) STRICT;
++            CREATE INDEX IF NOT EXISTS mobile_contacts_peer ON mobile_contacts(peer_id);
++            CREATE TABLE IF NOT EXISTS mobile_contact_groups (
++                owner_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
++                id TEXT NOT NULL,
++                name TEXT NOT NULL COLLATE NOCASE CHECK (length(name) BETWEEN 1 AND 40),
++                PRIMARY KEY (owner_id, id),
++                UNIQUE (owner_id, name)
++            ) STRICT;
++            CREATE TABLE IF NOT EXISTS mobile_contact_group_members (
++                owner_id TEXT NOT NULL,
++                group_id TEXT NOT NULL,
++                peer_id TEXT NOT NULL,
++                PRIMARY KEY (owner_id, group_id, peer_id),
++                FOREIGN KEY (owner_id, group_id) REFERENCES mobile_contact_groups(owner_id, id) ON DELETE CASCADE,
++                FOREIGN KEY (owner_id, peer_id) REFERENCES mobile_contacts(owner_id, peer_id) ON DELETE CASCADE
++            ) STRICT;
++            CREATE INDEX IF NOT EXISTS mobile_contact_group_peer ON mobile_contact_group_members(owner_id, peer_id);
++        `);
+         if (version !== schemaVersion) db.exec(`PRAGMA user_version = ${schemaVersion}`);
+         db.exec('COMMIT; PRAGMA foreign_keys = ON;');
+     } catch (error) {
+@@ -163,6 +189,11 @@
+     const bumpPresence = db.prepare(`INSERT INTO changes (owner_id, revision)
+         SELECT id, 1 FROM profiles WHERE id = ? OR last_seen >= ?
+         ON CONFLICT(owner_id) DO UPDATE SET revision = revision + 1`);
++    const listGroups = owner => db.prepare(`SELECT g.id, g.name, m.peer_id
++        FROM mobile_contact_groups g LEFT JOIN mobile_contact_group_members m
++        ON m.owner_id = g.owner_id AND m.group_id = g.id
++        WHERE g.owner_id = ? ORDER BY g.name, g.id, m.peer_id`).all(owner);
++
+     const profile = db.prepare(`SELECT ${profileProjection} FROM profiles WHERE id = ?`);
+     const newMessage = db.prepare(`INSERT INTO messages
+         (sender_id, recipient_id, demo_peer, demo_reply, body, created_at, client_request_id)
+@@ -229,6 +260,58 @@
+             return db.prepare(`SELECT ${profileProjection} FROM profiles WHERE last_seen >= ?
+                 AND status <> ? AND visibility = ? ORDER BY name,id`)
+                 .all(Date.now() - 45000, offlineStatus, finderVisibility.visible);
++        },
++        contacts(owner) {
++            return db.prepare(`SELECT p.id, p.name, p.avatar_id,
++                CASE WHEN p.last_seen >= ? AND p.visibility = ? THEN p.status ELSE ? END AS status
++                FROM mobile_contacts AS c JOIN profiles AS p ON p.id = c.peer_id
++                JOIN accounts AS a ON a.id = p.id WHERE c.owner_id = ? AND a.disabled = 0
++                ORDER BY p.name COLLATE NOCASE, p.id`)
++                .all(Date.now() - 45000, finderVisibility.visible, offlineStatus, owner);
++        },
++        setContact(owner, peer, saved) {
++            return transaction(() => {
++                if (!saved) {
++                    const result = db.prepare('DELETE FROM mobile_contacts WHERE owner_id = ? AND peer_id = ?').run(owner, peer);
++                    if (result.changes) bump.run(owner);
++                    return true;
++                }
++                if (!db.prepare('SELECT id FROM accounts WHERE id = ? AND disabled = 0').get(peer)) return false;
++                const result = db.prepare('INSERT OR IGNORE INTO mobile_contacts VALUES (?, ?)').run(owner, peer);
++                if (result.changes) bump.run(owner);
++                return true;
++            });
++        },
++        contactGroups(owner, change) {
++            return change ? transaction(() => {
++                const { action, id, name, peer, member } = change;
++                let result;
++                if (action === 'create' || action === 'rename') {
++                    const duplicate = db.prepare(`SELECT id FROM mobile_contact_groups
++                        WHERE owner_id = ? AND name = ? AND id <> ?`).get(owner, name, id);
++                    if (duplicate) return { conflict: true };
++                }
++                if (action === 'create') {
++                    result = db.prepare(`INSERT INTO mobile_contact_groups VALUES (?, ?, ?)`).run(owner, id, name);
++                } else if (action === 'rename') {
++                    result = db.prepare(`UPDATE mobile_contact_groups SET name = ? WHERE owner_id = ? AND id = ?`)
++                        .run(name, owner, id);
++                    if (!result.changes) return null;
++                } else if (action === 'remove') {
++                    result = db.prepare(`DELETE FROM mobile_contact_groups WHERE owner_id = ? AND id = ?`).run(owner, id);
++                    if (!result.changes) return null;
++                } else {
++                    const group = db.prepare('SELECT 1 FROM mobile_contact_groups WHERE owner_id = ? AND id = ?').get(owner, id);
++                    const contact = db.prepare('SELECT 1 FROM mobile_contacts WHERE owner_id = ? AND peer_id = ?').get(owner, peer);
++                    if (!group || !contact) return null;
++                    result = member
++                        ? db.prepare('INSERT OR IGNORE INTO mobile_contact_group_members VALUES (?, ?, ?)').run(owner, id, peer)
++                        : db.prepare(`DELETE FROM mobile_contact_group_members WHERE owner_id = ? AND group_id = ? AND peer_id = ?`)
++                            .run(owner, id, peer);
++                }
++                if (result.changes) bump.run(owner);
++                return listGroups(owner);
++            }) : listGroups(owner);
+         },
+         updateProfile(id, changes) {
+             const fields = Object.keys(changes).filter(field => editableFields.has(field));

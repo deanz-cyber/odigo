@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="sr-Latn" data-theme="steel">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Radar Chat</title>
+  <link rel="icon" href="/favicon.ico">
+  <link rel="stylesheet" href="/style.css?v=contacts-list-1">
+  <link rel="stylesheet" href="/steel.css?v=status-colors-1">
+  <link rel="stylesheet" href="/odigo-classic.css?v=admin-session-1">
+  <script type="module" src="/app.js?v=admin-session-2"></script>
+</head>
+<body>
+  <span id="status" class="visually-hidden" role="status"></span>
+  <span id="message-status" class="visually-hidden" role="status"></span>
+  <aside id="admin-session-badge" role="status" hidden></aside>
+  <div id="classic-menu-back" aria-hidden="true"></div>
+  <img id="classic-caption-icon" src="/odigo-classic/OdigoMainWindow.png" alt="" aria-hidden="true">
+  <main>
+    <form id="join" class="panel join" method="post" action="/api/login">
+      <h2 id="join-title">Prijava</h2>
+      <label id="nickname-field" hidden>Nadimak<input id="nickname" maxlength="32" autocomplete="nickname"></label>
+      <div id="register-gender" hidden></div>
+      <label>Email adresa<input id="email" name="email" type="email" required maxlength="254" autocomplete="username"></label>
+      <label>Lozinka<input id="password" name="password" type="password" required maxlength="128" autocomplete="current-password"></label>
+      <label id="remember-password-field" class="remember-password"><input id="remember-password" type="checkbox"> Zapamti prijavu</label>
+      <div class="row"><button id="join-submit">Prijavi se</button><button id="join-mode" class="secondary" type="button">Registruj se</button></div>
+      <p id="join-error" role="alert"></p>
+      <p id="join-notice" role="status"></p>
+      <small id="backend-status" role="status">Provera SQLite baze…</small>
+    </form>
+    <div id="workspace" class="workspace" data-mobile-view="radar" hidden>
+      <p id="credential-notice" class="credential-notice" role="status" hidden></p>
+      <nav id="classic-tabs" aria-label="Odigo kartice">
+        <button type="button" class="classic-tab" data-classic-tab="graph" aria-label="Graph — nije implementirano" title="Graph — nije implementirano" disabled></button>
+        <button type="button" class="classic-tab" data-classic-tab="search" aria-label="Search — nije implementirano" title="Search — nije implementirano" disabled></button>
+        <button type="button" class="classic-tab" data-view="radar" data-classic-tab="radar" aria-label="Radar" title="Radar" aria-current="page"></button>
+        <button type="button" class="classic-tab" data-classic-tab="content" aria-label="Content — nije implementirano" title="Content — nije implementirano" disabled></button>
+        <button type="button" class="classic-tab" data-view="contacts" data-classic-tab="friends" aria-label="Friends" title="Friends"></button>
+      </nav>
+      <button id="classic-conversations" type="button" aria-label="Razgovori" title="Razgovori" hidden>
+        <span class="ui-icon chat-icon" aria-hidden="true"></span>
+      </button>
+      <section class="panel discovery">
+        <div class="heading">
+          <div class="finder-toolbar">
+            <div class="finder-session">
+              <button id="topic-summary" type="button" class="secondary" aria-controls="filter-panel" aria-expanded="false">All Topics</button>
+              <div class="quick-status">
+                <label for="quick-status" class="visually-hidden">Moj status</label>
+                <select id="quick-status"></select>
+              </div>
+            </div>
+            <div class="finder-tools">
+              <button id="profile-button" type="button" aria-label="Moj profil" title="Moj profil" aria-controls="profile-dialog" aria-haspopup="dialog" class="secondary"><span class="ui-icon person-icon" aria-hidden="true"></span></button>
+              <button id="filter-toggle" type="button" class="secondary" title="Prikaži kriterijume" aria-label="Prikaži kriterijume" aria-controls="filter-panel" aria-expanded="false">
+                <svg class="filter-icon" aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round"><path d="M3 4h18l-7 8v6l-4 2v-8Z" /></svg>
+              </button>
+              <button id="sound" type="button" aria-label="Aktiviraj zvuk" aria-pressed="false" class="secondary"><span class="sound-label">Zvuk</span><span class="ui-icon sound-icon" aria-hidden="true"></span></button>
+              <button id="desktop-inbox" type="button" class="secondary" aria-label="Nepročitane poruke" hidden><span class="incoming-envelope" aria-hidden="true">✉</span></button>
+            </div>
+          </div>
+          <div class="finder-title-row">
+            <h2>People Finder</h2>
+          </div>
+        </div>
+        <p id="quick-status-error" role="alert"></p>
+        <form id="radar-search">
+          <div class="radar-layout">
+            <aside id="filter-panel" aria-label="Kriterijumi za pretragu" hidden>
+              <div class="mobile-drawer-heading"><h2>Kriterijumi</h2><button id="close-filters" type="button" class="secondary" aria-label="Zatvori kriterijume">×</button></div>
+              <fieldset id="radar-topics">
+                <legend>Teme</legend>
+                <label><input type="checkbox" id="all-topics" checked> All Topics</label>
+              </fieldset>
+              <div id="radar-criteria"></div>
+              <button class="mobile-filter-go" type="submit">GO</button>
+            </aside>
+            <button id="filter-backdrop" type="button" aria-label="Zatvori kriterijume" hidden></button>
+            <div class="radar-main">
+              <div id="radar" class="radar" aria-label="Rezultati radarske pretrage"><span class="sweep" aria-hidden="true"></span><span class="center" aria-hidden="true"></span></div>
+              <div class="radar-actions">
+                <button id="radar-previous" type="button" class="secondary" title="Prethodna stranica radara" aria-label="Prethodna stranica radara" disabled><span aria-hidden="true">◀</span></button>
+                <button id="radar-go" type="submit" disabled><span>GO</span></button>
+                <button id="radar-next" type="button" class="secondary" title="Sledeća stranica radara" aria-label="Sledeća stranica radara" disabled><span aria-hidden="true">▶</span></button>
+              </div>
+              <div class="radar-readout">
+                <p id="radar-page" role="status" hidden></p>
+                <p id="presence-count" role="status"></p>
+              </div>
+            </div>
+          </div>
+        </form>
+      </section>
+      <section class="panel chat">
+        <section class="contact-list" aria-labelledby="contact-list-title">
+          <h2 id="contact-list-title">Kontakti</h2>
+          <label class="search">Pronađi osobu<input id="search" type="search" placeholder="Nadimak, raspoloženje ili tema"></label>
+          <ul id="people" class="people"></ul>
+        </section>
+        <section class="recent-conversations">
+          <h2>Razgovori</h2>
+          <p id="no-conversations">Još nema razgovora.</p>
+          <ul id="recent-people" class="people"></ul>
+          <details id="archived-conversations" hidden>
+            <summary>Arhiva <span id="archive-count"></span></summary>
+            <ul id="archived-people" class="people"></ul>
+          </details>
+          <button id="older-conversations" class="secondary" type="button" hidden>Učitaj starije poruke</button>
+          <p id="history-error" role="alert"></p>
+        </section>
+      </section>
+    </div>
+    <nav id="mobile-nav" aria-label="Prikazi aplikacije" hidden>
+      <button type="button" data-view="radar" aria-label="Radar" title="Radar" aria-current="page"><span class="ui-icon radar-icon" aria-hidden="true"></span></button>
+      <button type="button" data-view="contacts" aria-label="Kontakti" title="Kontakti"><span class="ui-icon person-icon" aria-hidden="true"></span></button>
+      <button type="button" data-view="conversations" aria-label="Razgovori" title="Razgovori"><span class="ui-icon chat-icon" aria-hidden="true"></span><span class="incoming-envelope" aria-hidden="true" hidden>✉</span></button>
+    </nav>
+  </main>
+  <dialog id="profile-dialog" class="panel" aria-labelledby="profile-title" aria-describedby="profile-nickname">
+    <div class="profile-heading">
+      <div>
+        <h2 id="profile-title">Moj profil</h2>
+        <p id="profile-nickname"></p>
+      </div>
+      <button id="close-profile" type="button" class="secondary" aria-label="Zatvori profil" autofocus>×</button>
+    </div>
+    <form id="presence" class="presence">
+      <button id="open-avatar-gallery" type="button" class="secondary" aria-haspopup="dialog">
+        <span id="own-avatar" aria-hidden="true"></span> Izaberi avatar
+      </button>
+      <label>Raspoloženje<select id="mood"><option>Tu sam</option><option>Spremna za razgovor</option><option>Sluša muziku</option><option>Istražuje internet</option><option>Odsutan</option></select></label>
+      <label>Moja tema<select id="my-topic"><option>Druženje</option><option>Muzika</option><option>Internet</option><option>Igre</option></select></label>
+      <label>Tema izgleda<select id="theme"><option value="steel">Čelično plava</option><option value="retro">Retro plava</option><option value="compact">Kompaktno</option><option value="green">Zelena</option><option value="odigo-classic">Odigo Classic</option></select></label>
+      <div id="profile-criteria"></div>
+      <p id="presence-error" role="alert"></p>
+      <button id="logout" class="secondary" type="button">Odjavi se</button>
+      <button id="return-to-admin" class="secondary" type="button" hidden>Nazad na admin panel</button>
+    </form>
+  </dialog>
+  <dialog id="avatar-dialog" class="panel" aria-labelledby="avatar-title">
+    <form id="avatar-form" method="dialog">
+      <h2 id="avatar-title">Galerija avatara</h2>
+      <label>Galerija<select id="avatar-gallery"></select></label>
+      <fieldset id="avatar-options" class="avatar-options"><legend class="visually-hidden">Izaberi avatar</legend></fieldset>
+      <p id="avatar-error" role="alert"></p>
+      <div class="row">
+        <button id="reset-avatar" type="submit" value="0" class="secondary">Podrazumevani avatar</button>
+        <button id="close-avatar-gallery" type="button" class="secondary">Zatvori</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="conversation-dialog" aria-labelledby="conversation-title peer">
+    <div class="conversation-heading">
+      <h2 id="conversation-title">Centar za razgovore</h2>
+      <button id="close-conversation" type="button" class="secondary" aria-label="Zatvori razgovor">×</button>
+    </div>
+    <div class="conversation-recipient">
+      <div class="conversation-peer"><span id="peer-avatar" aria-hidden="true"></span><span>Za:</span><strong id="peer">Razgovor</strong><span id="dialog-envelope" class="incoming-envelope" aria-hidden="true" hidden>✉</span></div>
+      <button id="conversation-radar" type="button" class="secondary" aria-label="Nazad na radar">‹ Radar</button>
+    </div>
+    <ol id="messages" aria-live="polite"></ol>
+    <button id="older-messages" class="secondary" type="button" hidden>Učitaj starije poruke</button>
+    <div id="emoticons" class="emoticons" aria-label="Emotikoni" hidden></div>
+    <form id="compose" class="row">
+      <input id="text" required maxlength="1000" placeholder="Napiši poruku" aria-label="Poruka" autofocus>
+      <button id="send">Pošalji</button>
+    </form>
+    <p id="chat-error" role="alert"></p>
+  </dialog>
+</body>
+</html>

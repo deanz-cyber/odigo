@@ -1,0 +1,11 @@
+BUILD SUCCESSFUL in 10s
+65 actionable tasks: 26 executed, 39 up-to-date
+Verifies
+Verified using v1 scheme (JAR signing): true
+Verified using v2 scheme (APK Signature Scheme v2): true
+Verified using v3 scheme (APK Signature Scheme v3): false
+Verified using v3.1 scheme (APK Signature Scheme v3.1): false
+package: name='place.run.odigo.mobile' versionCode='3' versionName='0.2.0' platformBuildVersionName='15' platformBuildVersionCode='35' compileSdkVersion='35' compileSdkVersionCodename='15'
+sdkVersion:'23'
+targetSdkVersion:'35'
+APK contains the tested JavaScript bundle.

@@ -1,0 +1,40 @@
+{
+  "baseline": {
+    "server.mjs": "4d0736c4bd679893478196d29423b61ab287a7540f3d944d9274dca615933ad6",
+    "radar-storage.mjs": "2bd6414117d753d6d2bc58402d9e99c07d91c7bd5398feb106ecc765f14f2a23"
+  },
+  "upgrades": {
+    "90fca9c7287a6fc5124a470a701b1906ee404b7863fdb0f812b675f72dfde2c0": {
+      "server.mjs": "fc6be532754fc2e88936934b78a6b37d612f6f59794e57ce740ba4d8d1cdcabd",
+      "radar-storage.mjs": "179e94177a821d6dc40064e01a9a4834bed7d1b39ccd66290f44de91259fd9d0",
+      "mobile/src/model.ts": "58694356dc998155f777fdd17a2e981b2d35e06dbdbeb705c844157fb3a559c4",
+      "mobile/src/main.tsx": "bb65911a4a1340ec987f5d9f9bc06b7c22d9e8b2bdd46fafe86422b35bad820a",
+      "mobile/src/style.css": "2caafa86149a170cca009beb56240f92ca7d58eed5474a5c55b211ec0eff4b21",
+      "mobile/dist/app.js": "90fca9c7287a6fc5124a470a701b1906ee404b7863fdb0f812b675f72dfde2c0",
+      "mobile/dist/index.css": "40ffc86236aa60065d25fe43bcaf31bdbb149e6aec05f00d13f17fc88076c318",
+      "mobile/package.json": "f5510250c07c11892dcc8babed125a56be432b70c54ab8b7dab3f70c422c9cf8",
+      "mobile/package-lock.json": "1bfc2584defe77426a6de1f7c14885b51fa9ec707c68f1b8f6ee8d5b4a80d8a8",
+      "mobile/tests/browser.mjs": "f306903715fbf7e30c3b9b867ef6103f6b976bd5ce7afe3d902301acdd7d0a87",
+      "mobile/tests/api.test.mjs": "df2c67f871cee69740798cc8d8f669c07c6571f59622ded8666c404a2d5f4fd4",
+      "mobile/android/app/build.gradle": "e1c29f90743eef6d9ec67a942d062c0c67ef4b715e1cc566e63870187d5dc31e",
+      "mobile/src/sounds.ts": null,
+      "mobile/src/visuals.tsx": "53a47652f5c3231648e1a4f34d3fed0693f7223653747a9eab2d91d98aec85a7",
+      "mobile/src/communication.tsx": "b8b828a21cc80a575898d01a4288257e7bcf3b6071e4d86e4fe67ac268d63b20"
+    },
+    "6dd4d42a798ae5f6991468f5bf9395795a851b6c9a4bc4e89d1fc5400c99f73e": {
+      "server.mjs": "fc6be532754fc2e88936934b78a6b37d612f6f59794e57ce740ba4d8d1cdcabd",
+      "radar-storage.mjs": "179e94177a821d6dc40064e01a9a4834bed7d1b39ccd66290f44de91259fd9d0",
+      "mobile/src/model.ts": "58694356dc998155f777fdd17a2e981b2d35e06dbdbeb705c844157fb3a559c4",
+      "mobile/src/main.tsx": "9c446d33b32d38b92cf7fffdc47a22ea0aaf5d04dfc1b1095df0adb458df9de9",
+      "mobile/src/style.css": "6d546644f7175c5535e24f688a0d09bd57406c9fbebc1fe7f4219f0f7d12da44",
+      "mobile/dist/app.js": "6dd4d42a798ae5f6991468f5bf9395795a851b6c9a4bc4e89d1fc5400c99f73e",
+      "mobile/dist/index.css": "f6f34a9980d912c399ce41317bb1a89235b118d5106dcd286e10649dec2afb17",
+      "mobile/package.json": "e5e8dec9fc900dc9ab77850acfea94ba23a02405bb9238cff4e6ba82bbefaf9b",
+      "mobile/package-lock.json": "c1bb0ca5adaff8f9b2639064c4bc24d8c55e4ae385167d9c328242298895cfc5",
+      "mobile/tests/browser.mjs": "50375f4d1b034401b0eaf2368cdc7acaf30704cf15203616984844d03e58569a",
+      "mobile/tests/api.test.mjs": "df2c67f871cee69740798cc8d8f669c07c6571f59622ded8666c404a2d5f4fd4",
+      "mobile/android/app/build.gradle": "005087d538d7abe75e11f0e3eee12628050037ea5cdc5bff70106639671b6d73"
+    }
+  },
+  "bundle": "594b46bbb90103365d216c64664cb07328faad364d2a805a8603081190df4733"
+}

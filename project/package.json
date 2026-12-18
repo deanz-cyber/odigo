@@ -1,0 +1,17 @@
+{
+  "name": "radar-chat",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "desktop.mjs",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "start": "electron .",
+    "web": "node server.mjs"
+  },
+  "devDependencies": {
+    "electron": "45.7.0"
+  }
+}

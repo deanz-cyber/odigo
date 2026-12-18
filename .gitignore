@@ -1,0 +1,30 @@
+# Dependencies
+node_modules/
+
+# Generated application builds
+project/mobile/dist-android/
+project/mobile/android/.gradle/
+project/mobile/android/build/
+project/mobile/android/app/build/
+project/mobile/android/capacitor-cordova-android-plugins/build/
+release/
+project/release/
+/android/
+
+# Local databases and SQLite runtime files
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+
+# Installation, archive and native build outputs
+*.zip
+*.apk
+*.aab
+
+# Local source backups
+.project-backup-* 
+.odigo-source-backup-* 
+.before-seo-*
+
+Desktop.ini
+.vscode/*.log

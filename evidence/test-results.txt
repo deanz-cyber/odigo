@@ -1,0 +1,47 @@
+v24.24.0
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> odigo-mobile@0.2.0 test
+> node --test tests/api.test.mjs
+
+✔ Classic and Mobile entry points serve independently (609.85185ms)
+✔ Visibility, status, mood and intention use the existing profile and Radar API (12.136718ms)
+✔ Saved contacts are account-scoped, idempotent and respect hidden status (9.603354ms)
+✔ Long polling observes direct messages, retries are idempotent, read state persists (311.489724ms)
+✔ Contact groups are private, persist between sessions, and preserve contacts on deletion (572.490622ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1636.389606
+npm warn Unknown env config "http-proxy". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> odigo-mobile@0.2.0 test:ui
+> node tests/browser.mjs
+
+PASS 390×844: Radar, pagination, Details Card
+PASS 390×844: Contact List and persistence of an added contact
+PASS 390×844: create, organize and rename a contact group
+PASS 390×844: Friends Finder filtering and presence updates
+PASS 390×844 and 360×800: Modern Communication Center, URL delivery, unread/read, Channels and Trending
+PASS Original WAV files decoded and started in a running AudioContext: Button, WingOpen, GoRadar, GoEnd, MsgArrived
+PASS Direct reply and emoticon, Archive/Restore, avatar and profile persistence, mute
+PASS Mobile theme and Friends Finder settings survive reload
+PASS no browser errors, failed resource requests, or horizontal overflow in captured states
+✔ Installer preserves Classic and snapshots the live database before applying files (98.549769ms)
+✔ Installer merges a non-overlapping local backend edit without a repository (50.29663ms)
+✔ Installer refuses overlapping edits without replacing local files (45.489565ms)
+✔ v0.1.0 upgrade preserves profiles, messages, contacts and Classic (107.949489ms)
+✔ v0.1.1 upgrade preserves profiles, messages, contacts and Classic (102.759629ms)
+✔ Upgrade detects locally modified mobile files before writing anything (49.280059ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 458.752543
