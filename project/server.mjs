@@ -16,6 +16,7 @@ import { hasGalleryAvatar } from './radar-avatars.mjs';
 import { hashPassword, normalizeEmail, rateKey, verifyPassword } from './radar-auth.mjs';
 import { openRadarStore } from './radar-storage.mjs';
 import { serveAdmin } from './operations/admin.mjs';
+import { pages, renderLanding, renderPage, sitemap, robots } from './operations/seo.mjs';
 
 const loopback = '127.0.0.1';
 const port = Number(process.env.RADAR_PORT ?? 18765);
@@ -187,6 +188,26 @@ async function handleRequest(request, response, publicOrigin) {
         if (['GET', 'HEAD'].includes(request.method) && canonicalPaths.has(url.pathname)) {
             response.writeHead(308, { Location: url.pathname + '/' + url.search });
             return response.end();
+        }
+        if (url.pathname.startsWith('/api/') || ['/admin/', '/web/', '/mobile/'].includes(url.pathname)) {
+            response.setHeader('X-Robots-Tag', 'noindex, nofollow');
+        }
+        if (['GET', 'HEAD'].includes(request.method) && publicOrigin) {
+            const canonicalOrigin = publicOrigin.origin;
+            const pathname = url.pathname;
+            if (Object.hasOwn(pages, pathname + '/')) {
+                response.writeHead(308, { Location: pathname + '/' + url.search });
+                return response.end();
+            }
+            let body, type = 'text/html; charset=utf-8';
+            if (pathname === '/') body = renderLanding(await readFile(new URL('operations/landing.html', import.meta.url), 'utf8'), settings(), canonicalOrigin);
+            else if (Object.hasOwn(pages, pathname)) body = renderPage(settings(), canonicalOrigin, pathname);
+            else if (pathname === '/sitemap.xml') { body = sitemap(settings(), canonicalOrigin); type = 'application/xml; charset=utf-8'; }
+            else if (pathname === '/robots.txt') { body = robots(canonicalOrigin); type = 'text/plain; charset=utf-8'; }
+            if (body !== undefined) {
+                response.writeHead(200, { 'Content-Type': type, 'Content-Length': Buffer.byteLength(body), 'Cache-Control': 'no-cache' });
+                return response.end(request.method === 'HEAD' ? undefined : body);
+            }
         }
         const entry = staticFiles[url.pathname];
         if (['GET', 'HEAD'].includes(request.method) && url.pathname === '/downloads/Odigo-Windows.zip') {
