@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { assetUrl, errorText, messageBody, type History, type Message, type Person, type Request } from './model';
+import { errorText, messageBody, type History, type Message, type Person, type Request } from './model';
 import { Avatar, Icon, Modal, PersonRow } from './visuals';
 
 const modes = [['Message', 'mail'], ['Link', 'link'], ['Chat', 'chat'], ['File', 'file']] as const;
@@ -120,7 +120,7 @@ export function Communication({ initial, people, api, close, refresh }: { initia
 }
 
 const emoticons = [
-    [':)', 'smiling.png', 'Smile'], [';)', 'winking.png', 'Wink'], ['<3', 'heart.png', 'Heart'],
+    [':)', '🙂', 'Smile'], [';)', '😉', 'Wink'], ['<3', '❤️', 'Heart'],
 ] as const;
 
 function messageLine(line: string) {
@@ -128,7 +128,7 @@ function messageLine(line: string) {
     if (link) return <a href={link} target="_blank" rel="noopener noreferrer">{line}</a>;
     return line.split(/(\s+)/).map((token, index) => {
         const icon = emoticons.find(([key]) => key === token);
-        return icon ? <img key={index} className="message-emoticon" src={assetUrl('emoticons/' + icon[1])} alt={token} /> : token;
+        return icon ? <span key={index} role="img" aria-label={icon[2]}>{icon[1]}</span> : token;
     });
 }
 function mergeMessages(previous: Message[], next: Message[]) {
@@ -259,10 +259,10 @@ export function Conversation({ peer, owner, latest, api, close, compose, refresh
                 <div className="direct-actions">
                     <button type="button" className="metal-button" onClick={discover}>‹ Discover</button>
                     <button type="button" className="metal-button" onClick={details}>Details</button>
-                    {emoticons.map(([token, filename, title]) =>
+                    {emoticons.map(([token, symbol, title]) =>
                         <button className="metal-button" key={token} type="button" disabled={sending}
                             aria-label={title} onClick={() => insertToken(token)}>
-                            <img className="message-emoticon" src={assetUrl('emoticons/' + filename)} alt="" />
+                            <span aria-hidden="true">{symbol}</span>
                         </button>)}
                     <button className="metal-button" type="button" disabled={sending} onClick={compose}>
                         <Icon name="mail" size={16} /> Communication Center
