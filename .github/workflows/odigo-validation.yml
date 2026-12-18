@@ -1,0 +1,33 @@
+name: Odigo validation
+on:
+  push:
+    branches: [main, 'feature/**']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: SEO tests
+        run: node --test project/operations/seo.test.mjs
+      - name: Server syntax
+        run: node --check project/server.mjs
+      - name: Update system tests
+        working-directory: project
+        run: npm test
+      - name: Install mobile dependencies
+        working-directory: project/mobile
+        run: npm ci
+      - name: Build mobile web
+        working-directory: project/mobile
+        run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mobile-web
+          path: project/mobile/dist/
