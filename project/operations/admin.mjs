@@ -1,7 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { openReleases } from './releases.mjs';
 
-const definitions = JSON.parse(readFileSync(new URL('./settings.json', import.meta.url), 'utf8'));
+const definitions = {
+    ...JSON.parse(readFileSync(new URL('./settings.json', import.meta.url), 'utf8')),
+    seoTitle: { label: 'SEO: homepage title', value: 'Odigo Messenger | Discover People and Chat Online', maxLength: 100 },
+    seoDescription: { label: 'SEO: homepage description', value: 'Explore the Odigo Messenger radar, find people by interest or language, organize your contacts and send private messages in Odigo Web.', maxLength: 300 },
+    seoIndex: { label: 'SEO: allow public page indexing', value: true },
+    seoSocialTitle: { label: 'SEO: social sharing title', value: 'Odigo Messenger | Discover People and Chat Online', maxLength: 100 },
+    seoSocialDescription: { label: 'SEO: social sharing description', value: 'Discover people and chat with Odigo Messenger.', maxLength: 300 },
+    seoSchema: { label: 'SEO: enable structured data', value: true },
+};
 export const defaults = Object.fromEntries(Object.entries(definitions).map(([key, setting]) => [key, setting.value]));
 const roles = ['member', 'operator', 'admin'];
 const pageSize = 50;
