@@ -34,6 +34,7 @@ final class AndroidUpdater {
     AndroidUpdater(MainActivity activity) { this.activity = activity; }
     void start() { stop(); active = true; handler.post(tick); }
     void stop() { active = false; handler.removeCallbacks(tick); }
+    void destroy() { stop(); worker.shutdownNow(); }
     private HttpsURLConnection connect(String address) throws Exception {
         URL url = new URL(address);
         if (!"https".equals(url.getProtocol()) || url.getUserInfo() != null)
@@ -80,7 +81,7 @@ final class AndroidUpdater {
         offered = version;
         new AlertDialog.Builder(activity).setTitle("Odigo update " + version)
             .setMessage(data.optString("releaseNotes", "A new version is available."))
-            .setNegativeButton("Later", (d,w) -> {})
+            .setNegativeButton("Later", (d,w) -> { handler.postDelayed(() -> offered = "", 60 * 60 * 1000L); })
             .setPositiveButton("Download & Install", (d,w) -> download(pkg)).show();
     }
     private void download(JSONObject pkg) {
@@ -89,7 +90,7 @@ final class AndroidUpdater {
             activity.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + activity.getPackageName())));
             return;
         }
-        if (busy) return;
+        if (busy) { offered = ""; return; }
         busy = true;
         worker.execute(() -> {
             File file = new File(activity.getCacheDir(), "odigo-update.apk");
@@ -111,8 +112,12 @@ final class AndroidUpdater {
                 StringBuilder hex = new StringBuilder();
                 for (byte value : digest.digest()) hex.append(String.format(java.util.Locale.ROOT, "%02x", value & 255));
                 if (total != size || !hash.equalsIgnoreCase(hex.toString())) throw new IOException("Integrity check failed");
-                PackageInfo apk = activity.getPackageManager().getPackageArchiveInfo(file.getAbsolutePath(), 0);
-                PackageInfo installed = activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0);
+                int flags = android.content.pm.PackageManager.GET_SIGNATURES;
+                PackageInfo apk = activity.getPackageManager().getPackageArchiveInfo(file.getAbsolutePath(), flags);
+                PackageInfo installed = activity.getPackageManager().getPackageInfo(activity.getPackageName(), flags);
+                if (apk == null || apk.signatures == null || installed.signatures == null ||
+                    !new java.util.HashSet<>(java.util.Arrays.asList(apk.signatures)).equals(new java.util.HashSet<>(java.util.Arrays.asList(installed.signatures))))
+                    throw new IOException("APK signing certificate mismatch");
                 if (apk == null || !activity.getPackageName().equals(apk.packageName) || androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(apk) <= androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(installed)) throw new IOException("Invalid upgrade");
                 handler.post(() -> {
                     if (!active || activity.isFinishing()) { offered = ""; return; }
