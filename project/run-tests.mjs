@@ -9,7 +9,7 @@ function runTests() {
     try {
         execSync('node --test tests/update-system.test.mjs', {
             stdio: 'inherit',
-            cwd: 'D:\\oDIGO\\project'
+            cwd: new URL(".", import.meta.url)
         });
         console.log('\n✅ All tests passed!');
     } catch (error) {

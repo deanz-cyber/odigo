@@ -30,6 +30,7 @@ let database;
 const store = () => database ??= openRadarStore();
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const staticFiles = {
+    '/classic/': ['index.html', 'text/html; charset=utf-8'],
     '/robots.txt': ['operations/robots.txt', 'text/plain; charset=utf-8'],
     '/sitemap.xml': ['operations/sitemap.xml', 'application/xml; charset=utf-8'],
     '/': ['operations/landing.html', 'text/html; charset=utf-8'],
@@ -67,7 +68,7 @@ const sounds = new Set(['GoRadar.wav', 'GoEnd.wav', 'MsgArrived.wav', 'Button.wa
 const emoticons = new Set(['smiling.bmp', 'winking.bmp', 'heart.bmp']);
 const radarSkin = new Set(['Go.bmp', 'IncomingMsgBlnk.bmp']);
 const waitingSessions = new Set();
-const canonicalPaths = new Set(['/mobile', '/admin', '/web']);
+const canonicalPaths = new Set(['/classic', '/mobile', '/admin', '/web']);
 const settings = () => store().operations.settings().values;
 const mobileOptions = {
     mood: mobileMoods.map(([value]) => value),
@@ -510,7 +511,16 @@ export function createPublicServer(address) {
     if (origin.protocol !== 'https:' || origin.href !== origin.origin + '/') {
         throw new Error('RADAR_PUBLIC_ORIGIN mora biti osnovna HTTPS adresa Radar Chata.');
     }
-    return http.createServer((request, response) => handleRequest(request, response, origin));
+    const server = http.createServer((request, response) => handleRequest(request, response, origin));
+
+    server.once('close', () => {
+        if (database) {
+            database.close();
+            database = undefined;
+        }
+    });
+
+    return server;
 }
 
 export async function listen(requestedPort = port, address = loopback) {

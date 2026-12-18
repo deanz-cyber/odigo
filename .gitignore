@@ -29,3 +29,17 @@ project/release/
 
 Desktop.ini
 .vscode/*.log
+
+# Additional local exclusions
+/arhiva/
+*.7z
+*.sqlite-journal
+.env
+.env.*
+!.env.example
+.gradle/
+**/build/
+local.properties
+*.jks
+*.keystore
+*.log

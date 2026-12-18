@@ -19,8 +19,7 @@ function loadPublicKey() {
     }
 }
 
-export function verifySignature(data, signatureB64) {
-    const publicKey = loadPublicKey();
+export function verifySignature(data, signatureB64, publicKey = loadPublicKey()) {
     if (!publicKey) {
         console.warn('No public key available for signature verification');
         return { valid: false, error: 'No public key configured' };

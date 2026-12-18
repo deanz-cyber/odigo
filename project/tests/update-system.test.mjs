@@ -261,11 +261,6 @@ describe('Update Security', () => {
             privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
         });
 
-        // Write public key to expected location for testing
-        const keyDir = join(__dirname, '..', 'build', 'keys');
-        await mkdir(keyDir, { recursive: true });
-        await writeFile(join(keyDir, 'update-public.pem'), keyPair.publicKey);
-
         securityModule = await import('../update-security.mjs');
     });
 
@@ -281,13 +276,13 @@ describe('Update Security', () => {
         sign.end();
         const signature = sign.sign(keyPair.privateKey, 'base64');
 
-        const result = verifySignature(data, signature);
+        const result = verifySignature(data, signature, keyPair.publicKey);
         assert.ok(result.valid);
     });
 
     it('should reject invalid signatures', () => {
         const { verifySignature } = securityModule;
-        const result = verifySignature('data', 'invalid-signature');
+        const result = verifySignature('data', 'invalid-signature', keyPair.publicKey);
         assert.ok(!result.valid);
     });
 
