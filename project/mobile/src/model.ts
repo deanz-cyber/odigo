@@ -104,9 +104,9 @@ export class ApiError extends Error {
 }
 export async function request<T>(endpoint: string, data: Payload = {}, token?: string, signal?: AbortSignal): Promise<T> {
     const response = await fetch(backendUrl('/api/' + endpoint), {
-        method: 'POST', headers: {
+        method: endpoint === 'version' ? 'GET' : 'POST', headers: {
             'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}),
-        }, body: JSON.stringify(data), signal,
+        }, body: endpoint === 'version' ? undefined : JSON.stringify(data), signal,
     });
     if (!response.ok) {
         const message = response.status === 429 ? 'Too many attempts. Try again in a few minutes.'
