@@ -1,1 +1,115 @@
-.github/workflows/odigo-client-build.yml
+name: Odigo client build
+on:
+  push:
+    branches: [main, feature/android-updater, feature/android-safety-about, feature/android-release-checks, feature/windows-installer-qa]
+  workflow_dispatch:
+    inputs:
+      desktop_vm:
+        description: Optional disposable standard-user VM
+        type: choice
+        options: [none, windows-10, windows-11]
+        default: none
+permissions:
+  contents: read
+jobs:
+  windows:
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/windows-installer-qa'
+    outputs:
+      sha: ${{ steps.hash.outputs.sha }}
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: npm ci
+        working-directory: project/mobile
+      - run: npm run build
+        working-directory: project/mobile
+      - run: npm ci
+        working-directory: project
+      - run: npm run dist
+        working-directory: project
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - id: hash
+        shell: pwsh
+        run: |
+          $exe = @(Get-ChildItem project/release/*.exe)
+          if ($exe.Count -ne 1) { throw 'Expected a single installer' }
+          "sha=$((Get-FileHash $exe[0].FullName).Hash)" >> $env:GITHUB_OUTPUT
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-unsigned-test
+          path: project/release/*.exe
+          if-no-files-found: error
+  install:
+    needs: windows
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-unsigned-test
+          path: installer
+      - shell: pwsh
+        env:
+          EXPECTED_HASH: ${{ needs.windows.outputs.sha }}
+        run: ./project/tests/windows-installer.ps1
+  desktop-vm:
+    needs: windows
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.desktop_vm != 'none'
+    runs-on: [self-hosted, Windows, X64, odigo-disposable, "${{ inputs.desktop_vm }}"]
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-unsigned-test
+          path: installer
+      - shell: pwsh
+        env:
+          EXPECTED_HASH: ${{ needs.windows.outputs.sha }}
+          TARGET_OS: ${{ inputs.desktop_vm }}
+        run: ./project/tests/windows-installer.ps1 -Target $env:TARGET_OS
+  android:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci
+        working-directory: project/mobile
+      - run: npm run build
+        working-directory: project/mobile
+      - name: Test update lifecycle and mobile API
+        run: node --test tests/update-system.test.mjs mobile/tests/api.test.mjs
+        working-directory: project
+      - name: Check embedded Android assets
+        run: npm run build
+        working-directory: project/mobile
+        env:
+          ODIGO_ANDROID_EMBEDDED: '1'
+      - run: npx cap sync android
+        working-directory: project/mobile
+      - run: bash gradlew assembleRelease
+        working-directory: project/mobile/android
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android-unsigned-test
+          path: project/mobile/android/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
