@@ -30,6 +30,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        registerPlugin(OdigoInfoPlugin.class);
         super.onCreate(savedInstanceState);
         updater = new AndroidUpdater(this);
         OdigoMessagingService.createChannel(this);
@@ -51,6 +52,8 @@ public class MainActivity extends BridgeActivity {
             hideSystemBars();
         }
     }
+
+    void checkForUpdates() { if (updater != null) updater.manualCheck(); }
 
     private void hideSystemBars() {
         WindowInsetsControllerCompat controller =
