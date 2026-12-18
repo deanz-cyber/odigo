@@ -5,7 +5,7 @@ import { avatarGalleries, avatarGalleryIndex, defaultAvatarId } from '../../rada
 import { startOdigoSound, useOdigoSounds } from './sounds';
 import { connectRadarRealtime } from '../../radar-realtime.mjs';
 import { Communication, Conversation } from './communication';
-import { ApiError, errorText, filterLabels, filterOptions, intentions, isNative, label, moods, rememberedSession, request,
+import { ApiError, backendUrl, errorText, filterLabels, filterOptions, intentions, isNative, label, moods, rememberedSession, request,
     savedSession, saveSession, statuses, topics, visibilities, type Account, type Option, type Payload,
     type Person, type Request, type Snapshot, type History, type Message, type ContactGroup } from './model';
 import { Avatar, Icon, Modal, PersonRow, RadarFace, radarPageSize, Select, Sprite, StatusDot } from './visuals';
@@ -188,7 +188,7 @@ function App({ account, updateAccount, signOut, restoreSession }: { account: Acc
         if (!installed) return;
         setUpdateStatus('Checking…');
         try {
-            const response = await fetch('/api/update-check?platform=android&architecture=universal&channel=beta&version=' + encodeURIComponent(installed.version), {cache: 'no-store'});
+            const response = await fetch(backendUrl('/api/update-check?platform=android&architecture=universal&channel=beta&version=' + encodeURIComponent(installed.version)), {cache: 'no-store'});
             if (!response.ok) throw new Error('Update check failed');
             const data = await response.json();
             setUpdateStatus(data.updateAvailable ? 'Update available. Open Android downloads.' : 'No update available.');
