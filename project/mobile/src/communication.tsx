@@ -264,7 +264,7 @@ export function Conversation({ peer, owner, latest, api, close, compose, refresh
                             aria-label={title} onClick={() => insertToken(token)}>
                             <span aria-hidden="true">{symbol}</span>
                         </button>)}
-                    <button className="metal-button" type="button" disabled={sending} onClick={compose}>
+                    <button className="metal-button" type="button" disabled={sending} aria-label="Communication Center" title="Communication Center" onClick={compose}>
                         <Icon name="mail" size={16} /> Communication Center
                     </button>
                 </div>

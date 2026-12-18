@@ -120,6 +120,17 @@ try {
             return rect && rect.top >= 0 && rect.bottom <= window.visualViewport.height + 1 && rect.right <= innerWidth + 1;
         });
     });
+    for (const width of [320, 360, 390]) {
+        await page.setViewportSize({ width, height: 320 });
+        await page.waitForFunction(() => {
+            const toolbar = document.querySelector('.conversation .direct-actions');
+            return toolbar && toolbar.scrollWidth <= toolbar.clientWidth + 1 &&
+                [...toolbar.children].every(el => {
+                    const r = el.getBoundingClientRect();
+                    return r.left >= 0 && r.right <= innerWidth + 1 && r.bottom <= innerHeight;
+                });
+        });
+    }
     await shot(page, '390-chat-keyboard-sized');
     await page.setViewportSize({ width: 390, height: 844 });
     await chat.getByRole('button', { name: 'Details', exact: true }).click();
