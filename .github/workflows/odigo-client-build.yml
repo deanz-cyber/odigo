@@ -1,7 +1,7 @@
 name: Odigo client build
 on:
   push:
-    branches: [main, feature/android-updater]
+    branches: [main, feature/android-updater, feature/android-safety-about]
   workflow_dispatch:
 permissions:
   contents: read
