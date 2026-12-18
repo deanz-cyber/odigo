@@ -7,12 +7,14 @@ const origin = new URL(process.env.ODIGO_SERVER_ORIGIN ?? config.origin);
 if (origin.protocol !== 'https:' || origin.href !== origin.origin + '/') {
     throw new Error('Expected an HTTPS origin without credentials, path, query or fragment.');
 }
-const entry = new URL('/web/', origin);
+const entry = new URL('/web/?desktop=1', origin);
 app.setName('Odigo Desktop');
 
 async function openClient() {
     const window = new BrowserWindow({
-        title: app.name, width: 1120, height: 820, minWidth: 360, minHeight: 400,
+        title: app.name, width: 712, height: 548, minWidth: 712, minHeight: 548, useContentSize: true,
+        ...(process.platform === 'win32' ? { titleBarStyle: 'hidden',
+            titleBarOverlay: { color: '#193459', symbolColor: '#e2f4ff', height: 40 } } : {}),
         backgroundColor: '#071929', autoHideMenuBar: true,
         icon: fileURLToPath(new URL('./mobile/dist/icon-512.png', import.meta.url)),
         webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, webviewTag: false },
