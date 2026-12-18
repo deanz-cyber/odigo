@@ -84,8 +84,14 @@ async function openClient() {
 
 app.on('window-all-closed', () => app.quit());
 log('Waiting for Electron ready');
-await app.whenReady();
-log('whenReady resolved');
-session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
-session.defaultSession.setPermissionCheckHandler(() => false);
-await openClient();
+// Do not await readiness at ESM module scope: Electron must finish loading the entry module before emitting ready.
+app.whenReady().then(async () => {
+    log('whenReady resolved');
+    session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+    session.defaultSession.setPermissionCheckHandler(() => false);
+    await openClient();
+}).catch(error => {
+    log('Startup failed', error);
+    dialog.showErrorBox('Odigo Desktop startup error', 'See startup.log in ' + logDir);
+    app.exit(1);
+});
