@@ -17,6 +17,12 @@ public class MainActivity extends BridgeActivity {
     }
 
     @Override
+    public void onDestroy() {
+        if (updater != null) updater.destroy();
+        super.onDestroy();
+    }
+
+    @Override
     public void onPause() {
         if (updater != null) updater.stop();
         super.onPause();
