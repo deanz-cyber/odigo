@@ -1,6 +1,13 @@
 apply plugin: 'com.android.application'
 apply plugin: 'com.google.gms.google-services'
 
+def releaseSigningKeys = ["ODIGO_ANDROID_KEYSTORE", "ODIGO_ANDROID_STORE_PASSWORD", "ODIGO_ANDROID_KEY_ALIAS", "ODIGO_ANDROID_KEY_PASSWORD"]
+def hasReleaseSigning = releaseSigningKeys.every { System.getenv(it) }
+def distributionBuild = System.getenv("ODIGO_ANDROID_DISTRIBUTION") == "1"
+if (distributionBuild && !hasReleaseSigning) {
+    throw new GradleException("Distribution requires all four Odigo signing variables.")
+}
+
 android {
     namespace "place.run.odigo.mobile"
     compileSdk rootProject.ext.compileSdkVersion
@@ -19,7 +26,7 @@ android {
     }
     signingConfigs {
         release {
-            if (System.getenv("ODIGO_ANDROID_KEYSTORE")) {
+            if (hasReleaseSigning) {
                 storeFile file(System.getenv("ODIGO_ANDROID_KEYSTORE"))
                 storePassword System.getenv("ODIGO_ANDROID_STORE_PASSWORD")
                 keyAlias System.getenv("ODIGO_ANDROID_KEY_ALIAS")
@@ -29,7 +36,8 @@ android {
     }
     buildTypes {
         release {
-            if (System.getenv("ODIGO_ANDROID_KEYSTORE")) signingConfig signingConfigs.release
+            debuggable false
+            if (hasReleaseSigning) signingConfig signingConfigs.release
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
