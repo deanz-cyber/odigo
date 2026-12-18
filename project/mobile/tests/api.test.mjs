@@ -155,3 +155,49 @@ test('Presence belongs to a valid session, respects visibility and ends after th
         db.close();
     }
 });
+
+test('Android page preserves query, QR link and HEAD metadata', async () => {
+    const response = await fetch(server.base + '/android?source=app', { redirect: 'manual' });
+    assert.equal(response.status, 308);
+    assert.equal(response.headers.get('location'), '/android/?source=app');
+    const page = await fetch(server.base + '/android/');
+    assert.equal(page.status, 200);
+    const html = await page.text();
+    assert.match(html, /<nav aria-label="Main">/);
+    assert.equal(html.match(/href="\/android\/app-odigo\.apk"/g)?.length, 2);
+    assert.match(html, /<svg[^>]*aria-label="QR code/);
+    const head = await fetch(server.base + '/android/', { method: 'HEAD' });
+    assert.equal(head.status, 200);
+    assert.equal(Number(head.headers.get('content-length')), Buffer.byteLength(html));
+    assert.equal(await head.text(), '');
+});
+
+test('Android beta respects publication, version, channel and withdrawal', async () => {
+    const db = new DatabaseSync(server.database);
+    const check = async (version, channel = 'beta') => {
+        const response = await fetch(server.base + '/api/update-check?platform=android&architecture=universal&channel=' + channel + '&version=' + version);
+        assert.equal(response.status, 200);
+        assert.equal(response.headers.get('cache-control'), 'no-store');
+        return response.json();
+    };
+    try {
+        const id = db.prepare(`INSERT INTO odigo_releases
+            (version, channel, platform, architecture, created_at, created_by)
+            VALUES ('0.2.2','beta','android','universal',?,?)`).run(Date.now(), alice.id).lastInsertRowid;
+        db.prepare(`INSERT INTO odigo_release_packages
+            (release_id, filename, url, size, sha512, architecture, created_at)
+            VALUES (?, 'test.apk', 'https://example.invalid/test.apk', 10, ?, 'universal', ?)`).run(id, 'a'.repeat(128), Date.now());
+        const status = db.prepare('UPDATE odigo_releases SET status=? WHERE id=?');
+        assert.equal((await check('0.2.1')).updateAvailable, false);
+        status.run('published', id);
+        const offer = await check('0.2.1');
+        assert.equal(offer.updateAvailable, true);
+        assert.equal(offer.version, '0.2.2');
+        assert.equal(offer.packages[0].filename, 'test.apk');
+        assert.equal((await check('0.2.2')).updateAvailable, false);
+        assert.equal((await check('0.2.3')).updateAvailable, false);
+        assert.equal((await check('0.2.1', 'stable')).updateAvailable, false);
+        status.run('withdrawn', id);
+        assert.equal((await check('0.2.1')).updateAvailable, false);
+    } finally { db.close(); }
+});
