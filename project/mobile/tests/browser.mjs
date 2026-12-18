@@ -111,6 +111,17 @@ try {
     await chat.locator('.chat-title-avatar .avatar').waitFor();
     const draft = chat.getByRole('textbox', { name: 'Type a message' });
     await draft.fill('Draft stays here');
+    await page.setViewportSize({ width: 390, height: 320 });
+    await page.waitForFunction(() => {
+        const input = document.querySelector('.conversation .direct-input textarea');
+        const send = document.querySelector('.conversation .direct-input button');
+        return [input, send].every(el => {
+            const rect = el?.getBoundingClientRect();
+            return rect && rect.top >= 0 && rect.bottom <= window.visualViewport.height + 1 && rect.right <= innerWidth + 1;
+        });
+    });
+    await shot(page, '390-chat-keyboard-sized');
+    await page.setViewportSize({ width: 390, height: 844 });
     await chat.getByRole('button', { name: 'Details', exact: true }).click();
     const details = page.getByRole('dialog', { name: 'Details Card', exact: true });
     await details.waitFor();
@@ -201,7 +212,7 @@ try {
     await peerPage.getByRole('button', { name: 'Smile', exact: true }).click();
     await peerPage.getByRole('button', { name: 'Send message' }).click();
     await peerPage.getByText(/Direct reply/).waitFor();
-    await peerPage.locator('.message-history img[alt=":)"]').waitFor({ timeout: 8000 });
+    await peerPage.locator('.message-history').getByRole('img', { name: 'Smile', exact: true }).waitFor({ timeout: 8000 });
     await shot(peerPage, '360-conversation');
     await peerPage.getByRole('button', { name: 'Close', exact: true }).click();
     await peerPage.getByRole('button', { name: 'Messages', exact: true }).waitFor();

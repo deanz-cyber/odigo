@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { assetUrl, errorText, messageBody, type History, type Message, type Person, type Request } from './model';
+import { errorText, messageBody, type History, type Message, type Person, type Request } from './model';
 import { Avatar, Icon, Modal, PersonRow } from './visuals';
 
 const modes = [['Message', 'mail'], ['Link', 'link'], ['Chat', 'chat'], ['File', 'file']] as const;
@@ -120,7 +120,7 @@ export function Communication({ initial, people, api, close, refresh }: { initia
 }
 
 const emoticons = [
-    [':)', 'smiling.png', 'Smile'], [';)', 'winking.png', 'Wink'], ['<3', 'heart.png', 'Heart'],
+    [':)', '🙂', 'Smile'], [';)', '😉', 'Wink'], ['<3', '❤️', 'Heart'],
 ] as const;
 
 function messageLine(line: string) {
@@ -128,7 +128,7 @@ function messageLine(line: string) {
     if (link) return <a href={link} target="_blank" rel="noopener noreferrer">{line}</a>;
     return line.split(/(\s+)/).map((token, index) => {
         const icon = emoticons.find(([key]) => key === token);
-        return icon ? <img key={index} className="message-emoticon" src={assetUrl('emoticons/' + icon[1])} alt={token} /> : token;
+        return icon ? <span key={index} role="img" aria-label={icon[2]}>{icon[1]}</span> : token;
     });
 }
 function mergeMessages(previous: Message[], next: Message[]) {
@@ -163,6 +163,33 @@ export function Conversation({ peer, owner, latest, api, close, compose, refresh
     }, [api, peer.id, latest]);
 
     useEffect(() => { if (list.current) list.current.scrollTop = list.current.scrollHeight; }, [newest]);
+    useEffect(() => {
+        const dialog = list.current?.closest('dialog');
+        if (!dialog) return;
+        const viewport = window.visualViewport;
+        let frame = 0;
+        function resize() {
+            cancelAnimationFrame(frame);
+            frame = requestAnimationFrame(() => {
+                if (!dialog) return;
+                const history = list.current;
+                const nearBottom = history && history.scrollHeight - history.scrollTop - history.clientHeight < 80;
+                dialog.style.setProperty('--chat-height', (viewport?.height ?? window.innerHeight) + 'px');
+                dialog.style.setProperty('--chat-top', (viewport?.offsetTop ?? 0) + 'px');
+                if (history && (nearBottom || document.activeElement === field.current)) history.scrollTop = history.scrollHeight;
+            });
+        }
+        resize();
+        viewport?.addEventListener('resize', resize);
+        viewport?.addEventListener('scroll', resize);
+        window.addEventListener('resize', resize);
+        return () => {
+            cancelAnimationFrame(frame);
+            viewport?.removeEventListener('resize', resize);
+            viewport?.removeEventListener('scroll', resize);
+            window.removeEventListener('resize', resize);
+        };
+    }, []);
     const inbound = messages.findLast(message => message.from === peer.id)?.id ?? 0;
     useEffect(() => {
         let active = true;
@@ -216,7 +243,7 @@ export function Conversation({ peer, owner, latest, api, close, compose, refresh
         input.focus();
         requestAnimationFrame(() => input.setSelectionRange(selectionStart + insertion.length, selectionStart + insertion.length));
     }
-    return <Modal title={peer.name} close={close}
+    return <Modal title={peer.name} className="conversation" close={close}
         titleIcon={<span className="chat-title-avatar"><Avatar person={peer} size={30} /></span>}>
         <div className="dialog-body">
             <div className="message-history" ref={list}>
@@ -232,17 +259,17 @@ export function Conversation({ peer, owner, latest, api, close, compose, refresh
                 <div className="direct-actions">
                     <button type="button" className="metal-button" onClick={discover}>‹ Discover</button>
                     <button type="button" className="metal-button" onClick={details}>Details</button>
-                    {emoticons.map(([token, filename, title]) =>
+                    {emoticons.map(([token, symbol, title]) =>
                         <button className="metal-button" key={token} type="button" disabled={sending}
                             aria-label={title} onClick={() => insertToken(token)}>
-                            <img className="message-emoticon" src={assetUrl('emoticons/' + filename)} alt="" />
+                            <span aria-hidden="true">{symbol}</span>
                         </button>)}
                     <button className="metal-button" type="button" disabled={sending} onClick={compose}>
                         <Icon name="mail" size={16} /> Communication Center
                     </button>
                 </div>
                 <div className="direct-input">
-                    <textarea aria-label="Type a message" ref={field} maxLength={1000} rows={2}
+                    <textarea aria-label="Type a message" ref={field} maxLength={1000} rows={1}
                         value={draft} onChange={event => setDraft(event.target.value)} disabled={sending} />
                     <button className="metal-button" aria-label="Send message" disabled={sending || !draft.trim()}>
                         <Icon name="send" />

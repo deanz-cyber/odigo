@@ -746,7 +746,7 @@ export function openRadarStore(filename = databasePath()) {
                 ORDER BY
                     CAST(SUBSTR(r.version, 1, INSTR(r.version || '.', '.') - 1) AS INTEGER) DESC,
                     CAST(SUBSTR(SUBSTR(r.version, INSTR(r.version || '.', '.') + 1), 1, INSTR(SUBSTR(r.version, INSTR(r.version || '.', '.') + 1) || '.', '.') - 1) AS INTEGER) DESC,
-                    CAST(SUBSTR(r.version, INSTR(r.version || '.', '.', INSTR(r.version || '.', '.') + 1) + 1) AS INTEGER) DESC
+                    CAST(SUBSTR(SUBSTR(r.version, INSTR(r.version, '.') + 1), INSTR(SUBSTR(r.version, INSTR(r.version, '.') + 1), '.') + 1) AS INTEGER) DESC
                 LIMIT 1
             `).get(channel, platform, architecture);
             if (release && release.packages) {
@@ -765,7 +765,8 @@ export function openRadarStore(filename = databasePath()) {
                 return aPat - bPat;
             };
             if (compare(release.version, currentVersion) <= 0) return { updateAvailable: false };
-            if (accountId && release.rollout_percentage < 100) {
+            if (release.rollout_percentage < 100) {
+                if (!accountId) return { updateAvailable: false, reason: 'outside_rollout' };
                 const rollout = this.releaseRollout.assign(release.id, accountId);
                 if (!rollout.assigned) return { updateAvailable: false, reason: 'outside_rollout' };
             }
