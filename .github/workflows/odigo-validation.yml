@@ -27,6 +27,12 @@ jobs:
       - name: Build mobile web
         working-directory: project/mobile
         run: npm run build
+      - name: Install Chromium
+        working-directory: project/mobile
+        run: npx playwright install --with-deps chromium
+      - name: Mobile browser regression tests
+        working-directory: project/mobile
+        run: npm run test:ui
       - uses: actions/upload-artifact@v7
         with:
           name: mobile-web
