@@ -185,14 +185,17 @@ function App({ account, updateAccount, signOut, restoreSession }: { account: Acc
     const [updateStatus, setUpdateStatus] = useState('');
     useEffect(() => { if (isNative) odigoInfo.info().then(setInstalled).catch(() => {}); }, []);
     async function checkAndroidUpdate() {
-        if (!installed) return;
+        if (!installed || updateStatus === 'Checking…') return;
         setUpdateStatus('Checking…');
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 15000);
         try {
-            const response = await fetch(backendUrl('/api/update-check?platform=android&architecture=universal&channel=beta&version=' + encodeURIComponent(installed.version)), {cache: 'no-store'});
+            const response = await fetch(backendUrl('/api/update-check?platform=android&architecture=universal&channel=' + encodeURIComponent(installed.channel) + '&version=' + encodeURIComponent(installed.version)), {cache: 'no-store', signal: controller.signal});
             if (!response.ok) throw new Error('Update check failed');
             const data = await response.json();
             setUpdateStatus(data.updateAvailable ? 'Update available. Open Android downloads.' : 'No update available.');
         } catch { setUpdateStatus('Update check failed. Try again later.'); }
+        finally { clearTimeout(timeout); }
     }
     const requestCount = useRef(0);
     const firstNotification = useRef<number | null>(null);
@@ -564,7 +567,7 @@ function App({ account, updateAccount, signOut, restoreSession }: { account: Acc
                 }} /> Include labeled demo profiles in Discover</label>
                 <fieldset className="version-info">
                     <legend>About &amp; Updates</legend>
-                    {isNative && <><p>Installed Android: {installed ? 'v' + installed.version + ' (' + installed.channel + ') build ' + installed.build : 'Version unavailable'}</p><button className="metal-button wide" disabled={!installed} onClick={() => void checkAndroidUpdate()}>Check for updates</button><p role="status">{updateStatus}</p><a href="https://odigo.run.place/android/" target="_blank" rel="noopener noreferrer">Android downloads</a></>}
+                    {isNative && <><p>Installed Android: {installed ? 'v' + installed.version + ' (' + installed.channel + ') build ' + installed.build : 'Version unavailable'}</p><button className="metal-button wide" disabled={!installed || updateStatus === 'Checking…'} onClick={() => void checkAndroidUpdate()}>Check for updates</button><p role="status">{updateStatus}</p><a href={backendUrl("/android/")} target="_blank" rel="noopener noreferrer">Android downloads</a></>}
                     <p>Server-reported component versions</p>
                     {versionInfo && Object.entries(versionInfo).map(([component, info]) => (
                         <div key={component} className="version-row">

@@ -64,6 +64,17 @@ function watch(page) {
 }
 try {
     browser = await chromium.launch({ executablePath, args: ['--no-sandbox'] });
+    const downloads = await browser.newPage();
+    watch(downloads);
+    await downloads.goto(server.base + '/android/');
+    for (const width of [320, 390, 600, 768, 1280]) {
+        await downloads.setViewportSize({ width, height: 850 });
+        assert.ok(await downloads.locator('header nav').isVisible(), 'Navigation at ' + width);
+        assert.ok(await downloads.locator('.android-qr svg').isVisible(), 'QR at ' + width);
+        assert.ok(await downloads.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Overflow at ' + width);
+    }
+    await downloads.close();
+    results.push('Android navigation and QR fit phone, tablet and desktop widths');
     const own = await register(server.base, 'Studio Owner');
     const peers = [];
     const names = ['Alex', 'Mira', 'Marko', 'Jelena', 'Luka', 'Nina', 'Sara', 'Petar', 'Owen', 'Tamara', 'Una', 'Vera', 'Zoran'];

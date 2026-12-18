@@ -1,7 +1,7 @@
 name: Odigo client build
 on:
   push:
-    branches: [main, feature/android-updater, feature/android-safety-about]
+    branches: [main, feature/android-updater, feature/android-safety-about, feature/android-release-checks]
   workflow_dispatch:
 permissions:
   contents: read
@@ -44,6 +44,14 @@ jobs:
         working-directory: project/mobile
       - run: npm run build
         working-directory: project/mobile
+      - name: Test update lifecycle and mobile API
+        run: node --test tests/update-system.test.mjs mobile/tests/api.test.mjs
+        working-directory: project
+      - name: Check embedded Android assets
+        run: npm run build
+        working-directory: project/mobile
+        env:
+          ODIGO_ANDROID_EMBEDDED: '1'
       - run: npx cap sync android
         working-directory: project/mobile
       - run: bash gradlew assembleRelease
