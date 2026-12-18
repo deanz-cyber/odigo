@@ -212,7 +212,7 @@ try {
     await peerPage.getByRole('button', { name: 'Smile', exact: true }).click();
     await peerPage.getByRole('button', { name: 'Send message' }).click();
     await peerPage.getByText(/Direct reply/).waitFor();
-    await peerPage.locator('.message-history img[alt=":)"]').waitFor({ timeout: 8000 });
+    await peerPage.locator('.message-history').getByRole('img', { name: 'Smile', exact: true }).waitFor({ timeout: 8000 });
     await shot(peerPage, '360-conversation');
     await peerPage.getByRole('button', { name: 'Close', exact: true }).click();
     await peerPage.getByRole('button', { name: 'Messages', exact: true }).waitFor();
