@@ -82,57 +82,11 @@ final class AndroidUpdater {
         new AlertDialog.Builder(activity).setTitle("Odigo update " + version)
             .setMessage(data.optString("releaseNotes", "A new version is available."))
             .setNegativeButton("Later", (d,w) -> { handler.postDelayed(() -> offered = "", 60 * 60 * 1000L); })
-            .setPositiveButton("Download & Install", (d,w) -> download(pkg)).show();
+            .setPositiveButton("Open download page", (d,w) -> download(pkg)).show();
     }
     private void download(JSONObject pkg) {
-        if (Build.VERSION.SDK_INT >= 26 && !activity.getPackageManager().canRequestPackageInstalls()) {
-            offered = "";
-            activity.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + activity.getPackageName())));
-            return;
-        }
-        if (busy) { offered = ""; return; }
-        busy = true;
-        worker.execute(() -> {
-            File file = new File(activity.getCacheDir(), "odigo-update.apk");
-            try {
-                long size = pkg.getLong("size");
-                String hash = pkg.getString("sha512");
-                if (size <= 0 || size > 300L * 1024 * 1024 || !hash.matches("(?i)[a-f0-9]{128}")) throw new IOException("Invalid package metadata");
-                HttpsURLConnection c = connect(pkg.getString("url"));
-                MessageDigest digest = MessageDigest.getInstance("SHA-512");
-                long total = 0;
-                try (InputStream in = c.getInputStream(); FileOutputStream out = new FileOutputStream(file)) {
-                    byte[] buf = new byte[65536]; int n;
-                    while ((n = in.read(buf)) != -1) {
-                        total += n;
-                        if (total > size) throw new IOException("Size mismatch");
-                        digest.update(buf, 0, n); out.write(buf, 0, n);
-                    }
-                } finally { c.disconnect(); }
-                StringBuilder hex = new StringBuilder();
-                for (byte value : digest.digest()) hex.append(String.format(java.util.Locale.ROOT, "%02x", value & 255));
-                if (total != size || !hash.equalsIgnoreCase(hex.toString())) throw new IOException("Integrity check failed");
-                int flags = android.content.pm.PackageManager.GET_SIGNATURES;
-                PackageInfo apk = activity.getPackageManager().getPackageArchiveInfo(file.getAbsolutePath(), flags);
-                PackageInfo installed = activity.getPackageManager().getPackageInfo(activity.getPackageName(), flags);
-                if (apk == null || apk.signatures == null || installed.signatures == null ||
-                    !new java.util.HashSet<>(java.util.Arrays.asList(apk.signatures)).equals(new java.util.HashSet<>(java.util.Arrays.asList(installed.signatures))))
-                    throw new IOException("APK signing certificate mismatch");
-                if (apk == null || !activity.getPackageName().equals(apk.packageName) || androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(apk) <= androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(installed)) throw new IOException("Invalid upgrade");
-                handler.post(() -> {
-                    if (!active || activity.isFinishing()) { offered = ""; return; }
-                    try {
-                        Uri uri = FileProvider.getUriForFile(activity, activity.getPackageName() + ".fileprovider", file);
-                        activity.startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
-                    } catch (Exception e) { offered = ""; showError(); }
-                });
-            } catch (Exception e) {
-                file.delete();
-                handler.post(() -> { offered = ""; showError(); });
-            } finally { handler.post(() -> busy = false); }
-        });
+        activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://odigo.run.place/android/")));
+        offered = "";
     }
-    private void showError() {
-        if (active && !activity.isFinishing()) new AlertDialog.Builder(activity).setTitle("Update failed").setMessage("The update could not be verified or installed. Please try again later.").setPositiveButton("OK", null).show();
-    }
+    void manualCheck() { offered = ""; check(); }
 }

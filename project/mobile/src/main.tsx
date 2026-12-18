@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { registerPlugin } from '@capacitor/core';
 import { createRoot } from 'react-dom/client';
 import { avatarGalleries, avatarGalleryIndex, defaultAvatarId } from '../../radar-avatars.mjs';
 import { startOdigoSound, useOdigoSounds } from './sounds';
 import { connectRadarRealtime } from '../../radar-realtime.mjs';
 import { Communication, Conversation } from './communication';
-import { ApiError, errorText, filterLabels, filterOptions, intentions, isNative, label, moods, rememberedSession, request,
+import { ApiError, backendUrl, errorText, filterLabels, filterOptions, intentions, isNative, label, moods, rememberedSession, request,
     savedSession, saveSession, statuses, topics, visibilities, type Account, type Option, type Payload,
     type Person, type Request, type Snapshot, type History, type Message, type ContactGroup } from './model';
 import { Avatar, Icon, Modal, PersonRow, RadarFace, radarPageSize, Select, Sprite, StatusDot } from './visuals';
 import './style.css';
 
+const odigoInfo = registerPlugin<{ info(): Promise<{version: string; build: number; channel: string}> }>('OdigoInfo');
 const nav = [['Contacts', 'contact'], ['Discover', 'radar'],
     ['Channels', 'channels'], ['Trending', 'trending']] as const;
 type View = typeof nav[number][0];
@@ -179,6 +181,19 @@ function App({ account, updateAccount, signOut, restoreSession }: { account: Acc
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
     const [versionInfo, setVersionInfo] = useState<Record<string, { version: string; channel: string; build: number }> | null>(null);
+    const [installed, setInstalled] = useState<{version: string; build: number; channel: string} | null>(null);
+    const [updateStatus, setUpdateStatus] = useState('');
+    useEffect(() => { if (isNative) odigoInfo.info().then(setInstalled).catch(() => {}); }, []);
+    async function checkAndroidUpdate() {
+        if (!installed) return;
+        setUpdateStatus('Checking…');
+        try {
+            const response = await fetch(backendUrl('/api/update-check?platform=android&architecture=universal&channel=beta&version=' + encodeURIComponent(installed.version)), {cache: 'no-store'});
+            if (!response.ok) throw new Error('Update check failed');
+            const data = await response.json();
+            setUpdateStatus(data.updateAvailable ? 'Update available. Open Android downloads.' : 'No update available.');
+        } catch { setUpdateStatus('Update check failed. Try again later.'); }
+    }
     const requestCount = useRef(0);
     const firstNotification = useRef<number | null>(null);
     const people = snapshot.people.filter(person => person.id !== account.id && !person.demo);
@@ -548,7 +563,9 @@ function App({ account, updateAccount, signOut, restoreSession }: { account: Acc
                     localStorage.setItem('odigo-mobile-demo', event.target.checked ? 'on' : 'off');
                 }} /> Include labeled demo profiles in Discover</label>
                 <fieldset className="version-info">
-                    <legend>About</legend>
+                    <legend>About &amp; Updates</legend>
+                    {isNative && <><p>Installed Android: {installed ? 'v' + installed.version + ' (' + installed.channel + ') build ' + installed.build : 'Version unavailable'}</p><button className="metal-button wide" disabled={!installed} onClick={() => void checkAndroidUpdate()}>Check for updates</button><p role="status">{updateStatus}</p><a href="https://odigo.run.place/android/" target="_blank" rel="noopener noreferrer">Android downloads</a></>}
+                    <p>Server-reported component versions</p>
                     {versionInfo && Object.entries(versionInfo).map(([component, info]) => (
                         <div key={component} className="version-row">
                             <span className="version-label">{component.charAt(0).toUpperCase() + component.slice(1)}</span>
