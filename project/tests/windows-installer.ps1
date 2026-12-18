@@ -32,9 +32,24 @@ $marker = Join-Path $profileDir 'qa-setting.txt'
 if ((Test-Path $root) -or (Test-Path $log) -or (Test-Path $profileDir) -or (Get-Process 'Odigo Desktop' -ErrorAction Ignore)) {
     throw 'Only use a clean disposable VM'
 }
+function Get-OdigoEntry {
+    Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' |
+        Where-Object { $_.DisplayName -like 'Odigo Desktop*' }
+}
+if (Get-OdigoEntry) { throw 'Existing user installation detected' }
 function Install-Odigo {
-    $proc = Start-Process -FilePath $setup -ArgumentList "/S /currentuser /D=$root" -PassThru -Wait
-    if ($proc.ExitCode -ne 0 -or !(Test-Path $exe)) { throw "Install failed $($proc.ExitCode)" }
+    $proc = Start-Process -FilePath $setup -ArgumentList '/S /currentuser' -PassThru -Wait
+    if ($proc.ExitCode -ne 0) { throw "Install failed $($proc.ExitCode)" }
+    $entries = @(Get-OdigoEntry)
+    if ($entries.Count -ne 1) { throw "Expected one per-user uninstall entry, found $($entries.Count)" }
+    $entry = $entries[0]
+    $entry | Format-List DisplayName,InstallLocation,DisplayIcon,UninstallString
+    $script:root = $entry.InstallLocation.Trim('"')
+    if (!$root -or !$root.StartsWith("$env:LOCALAPPDATA\", [StringComparison]::OrdinalIgnoreCase)) { throw 'Unexpected installation location' }
+    $files = @(Get-ChildItem -LiteralPath $root -File -Filter '*.exe' | Where-Object Name -like 'Odigo*.exe')
+    if ($files.Count -ne 1) { throw 'Expected one Odigo executable' }
+    $script:exe = $files[0].FullName
+    Report "Application $exe"
     Report "Installed $((Get-Item $exe).VersionInfo.ProductVersion)"
 }
 function Test-Launch {
@@ -66,6 +81,7 @@ function Remove-TestInstall {
     $proc = Start-Process $uninstaller[0].FullName -ArgumentList '/S /currentuser' -Wait -PassThru
     for ($i=0; $i -lt 20 -and (Test-Path $exe); $i++) { Start-Sleep 1 }
     if ($proc.ExitCode -ne 0 -or (Test-Path $exe)) { throw 'Uninstall failed' }
+    if (Get-OdigoEntry) { throw 'Stale uninstall entry' }
     Report 'Uninstalled'
 }
 function Test-Profile {
