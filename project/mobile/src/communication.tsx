@@ -163,6 +163,33 @@ export function Conversation({ peer, owner, latest, api, close, compose, refresh
     }, [api, peer.id, latest]);
 
     useEffect(() => { if (list.current) list.current.scrollTop = list.current.scrollHeight; }, [newest]);
+    useEffect(() => {
+        const dialog = list.current?.closest('dialog');
+        if (!dialog) return;
+        const viewport = window.visualViewport;
+        let frame = 0;
+        function resize() {
+            cancelAnimationFrame(frame);
+            frame = requestAnimationFrame(() => {
+                if (!dialog) return;
+                const history = list.current;
+                const nearBottom = history && history.scrollHeight - history.scrollTop - history.clientHeight < 80;
+                dialog.style.setProperty('--chat-height', (viewport?.height ?? window.innerHeight) + 'px');
+                dialog.style.setProperty('--chat-top', (viewport?.offsetTop ?? 0) + 'px');
+                if (history && (nearBottom || document.activeElement === field.current)) history.scrollTop = history.scrollHeight;
+            });
+        }
+        resize();
+        viewport?.addEventListener('resize', resize);
+        viewport?.addEventListener('scroll', resize);
+        window.addEventListener('resize', resize);
+        return () => {
+            cancelAnimationFrame(frame);
+            viewport?.removeEventListener('resize', resize);
+            viewport?.removeEventListener('scroll', resize);
+            window.removeEventListener('resize', resize);
+        };
+    }, []);
     const inbound = messages.findLast(message => message.from === peer.id)?.id ?? 0;
     useEffect(() => {
         let active = true;
@@ -216,7 +243,7 @@ export function Conversation({ peer, owner, latest, api, close, compose, refresh
         input.focus();
         requestAnimationFrame(() => input.setSelectionRange(selectionStart + insertion.length, selectionStart + insertion.length));
     }
-    return <Modal title={peer.name} close={close}
+    return <Modal title={peer.name} className="conversation" close={close}
         titleIcon={<span className="chat-title-avatar"><Avatar person={peer} size={30} /></span>}>
         <div className="dialog-body">
             <div className="message-history" ref={list}>
@@ -242,7 +269,7 @@ export function Conversation({ peer, owner, latest, api, close, compose, refresh
                     </button>
                 </div>
                 <div className="direct-input">
-                    <textarea aria-label="Type a message" ref={field} maxLength={1000} rows={2}
+                    <textarea aria-label="Type a message" ref={field} maxLength={1000} rows={1}
                         value={draft} onChange={event => setDraft(event.target.value)} disabled={sending} />
                     <button className="metal-button" aria-label="Send message" disabled={sending || !draft.trim()}>
                         <Icon name="send" />

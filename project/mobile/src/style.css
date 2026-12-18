@@ -339,3 +339,30 @@ dialog::backdrop { background: #000e1bbf; }
 .trending-results .row-arrow, .page-trending .row-arrow { font-size: 13px; }
 
 .chat-title-avatar { display: inline-flex; vertical-align: middle; margin-inline-end: 8px; }
+
+/* Keep the existing conversation inside the visible viewport, including IME resize. */
+dialog.conversation[open] { display: flex; flex-direction: column; overflow: hidden; }
+.conversation .dialog-title { flex: 0 0 auto; }
+.conversation .dialog-body { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow: hidden; }
+.conversation .message-history { flex: 1 1 auto; min-height: 0; max-height: none; overflow-y: auto; }
+.conversation .message-history > * { flex-shrink: 0; }
+.conversation .direct-message { flex: 0 0 auto; min-width: 0; }
+.conversation .direct-input textarea { min-height: 44px; height: 44px; max-height: 80px; resize: none; font-size: 16px; }
+.conversation .direct-input > button { flex: 0 0 44px; min-width: 44px; min-height: 44px; padding: 0; }
+@media (max-width: 600px), (pointer: coarse) {
+    dialog.conversation[open] {
+        position: fixed; inset: auto; top: var(--chat-top, 0px); left: 0; margin: 0;
+        width: 100%; max-width: 100%; height: var(--chat-height, 100dvh); max-height: var(--chat-height, 100dvh);
+        box-sizing: border-box; border-radius: 0; border: 0;
+        padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    }
+    .conversation .dialog-title { min-height: 44px; padding: 2px 4px; }
+    .conversation .dialog-body { padding: 4px; gap: 4px; }
+    .conversation .message-history { gap: 4px; margin: 0; }
+    .conversation .bubble { padding: 4px 6px; font-size: 15px; }
+    .conversation .bubble time { margin-top: 2px; font-size: 11px; }
+    .conversation .direct-message { gap: 3px; }
+    .conversation .direct-actions { flex-wrap: nowrap; overflow-x: auto; gap: 3px; }
+    .conversation .direct-actions > button { flex: 0 0 auto; white-space: nowrap; min-height: 44px; padding-inline: 5px; }
+    .conversation .direct-input { gap: 4px; }
+}
