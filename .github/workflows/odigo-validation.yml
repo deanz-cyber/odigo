@@ -33,6 +33,9 @@ jobs:
       - name: Mobile browser regression tests
         working-directory: project/mobile
         run: npm run test:ui
+      - name: Compact desktop regression tests
+        working-directory: project/mobile
+        run: node tests/desktop.mjs
       - uses: actions/upload-artifact@v7
         with:
           name: mobile-web

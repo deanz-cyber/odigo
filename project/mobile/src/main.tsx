@@ -10,6 +10,7 @@ import { ApiError, backendUrl, errorText, filterLabels, filterOptions, intention
     type Person, type Request, type Snapshot, type History, type Message, type ContactGroup } from './model';
 import { Avatar, Icon, Modal, PersonRow, RadarFace, radarPageSize, Select, Sprite, StatusDot } from './visuals';
 import './style.css';
+import { desktop, Activity, Light } from './desktop';
 
 const odigoInfo = registerPlugin<{ info(): Promise<{version: string; build: number; channel: string}> }>('OdigoInfo');
 const nav = [['Contacts', 'contact'], ['Discover', 'radar'],
@@ -88,6 +89,7 @@ function useLive(api: Request) {
     const setContactGroups = (rows: ContactGroup[]) => { groupVersion.current++; replaceGroups(rows); };
     const contactsVersion = useRef(0);
     const setContacts = (rows: Person[]) => { contactsVersion.current++; replaceContacts(rows); };
+    const [syncMs, setSyncMs] = useState<number>();
     const [online, setOnline] = useState<boolean | null>(null);
     const trigger = useRef<() => void>(() => {});
     const refresh = useCallback(() => trigger.current(), []);
@@ -102,12 +104,15 @@ function useLive(api: Request) {
             const version = contactsVersion.current;
             const groupRevision = groupVersion.current;
             try {
+                const start = performance.now();
                 const current = await api<Snapshot>('sync', {}, controller.signal);
+                const elapsed = Math.round(performance.now() - start);
                 const [saved, groups] = await Promise.all([
                     api<Person[]>('mobile/contacts', {}, controller.signal),
                     api<ContactGroup[]>('mobile/groups', {}, controller.signal),
                 ]);
                 if (controller.signal.aborted) return;
+                if (desktop) setSyncMs(elapsed);
                 setSnapshot(current);
                 if (version === contactsVersion.current) replaceContacts(saved);
                 if (groupRevision === groupVersion.current) replaceGroups(groups);
@@ -135,7 +140,7 @@ function useLive(api: Request) {
             document.removeEventListener('visibilitychange', trigger.current);
         };
     }, [api]);
-    return { snapshot, contacts, setContacts, contactGroups, setContactGroups, online, refresh };
+    return { snapshot, contacts, setContacts, contactGroups, setContactGroups, online, syncMs, refresh };
 }
 
 function App({ account, updateAccount, signOut, restoreSession }: { account: Account;
@@ -148,7 +153,7 @@ function App({ account, updateAccount, signOut, restoreSession }: { account: Acc
             throw err;
         }
     }, [token, restoreSession]);
-    const { snapshot, contacts, setContacts, contactGroups, setContactGroups, online, refresh } = useLive(api);
+    const { snapshot, contacts, setContacts, contactGroups, setContactGroups, online, syncMs, refresh } = useLive(api);
     const [view, setView] = useState<View>('Discover');
     const [panel, setPanel] = useState<Panel>(null);
     const [chatDetails, setChatDetails] = useState(false);
@@ -374,11 +379,13 @@ function App({ account, updateAccount, signOut, restoreSession }: { account: Acc
     const filtered = selectedTopics.length > 0 || Object.values(criteria).some(Boolean);
     const visiblePeers = snapshot.people.filter(person => person.id !== account.id && (!person.demo || showDemo));
     const visiblePeerIds = new Set(visiblePeers.map(person => person.id));
-    const available = busy ? [] : !filtered ? visiblePeers : (results ?? [])
+    const matches = busy ? [] : !filtered ? visiblePeers : (results ?? [])
         .filter(person => online !== true || visiblePeerIds.has(person.id));
-    const maxPages = Math.max(1, Math.ceil(available.length / radarPageSize));
+    const available = desktop ? [...matches.filter(p => !p.demo), ...matches.filter(p => p.demo)] : matches;
+    const perPage = desktop ? 6 : radarPageSize;
+    const maxPages = Math.max(1, Math.ceil(available.length / perPage));
     const activePage = Math.min(page, maxPages - 1);
-    const dots = available.slice(activePage * radarPageSize, (activePage + 1) * radarPageSize).map(avatarPerson);
+    const dots = available.slice(activePage * perPage, (activePage + 1) * perPage).map(avatarPerson);
     const topicOptions: Option[] = topics.map(topic => [topic, label(topic)]);
     function summary(key: string, fallback: string) { return label(criteria[key]) || fallback; }
     const topicsSummary = selectedTopics.map(value => label(value)).join(', ') || 'All Topics';
@@ -404,7 +411,56 @@ function App({ account, updateAccount, signOut, restoreSession }: { account: Acc
         !contacts.some(contact => contact.id === person.id) && match(person));
 
 
+    const chats = desktop ? [...inbox.values()].filter(p => !archived.has(p.id)).map(avatarPerson) : [];
+    const recent = desktop ? [...new Map([...chats, ...contacts, ...people, ...visiblePeers]
+        .map(p => [p.id,p])).values()].slice(0,6) : [];
+    const showInbox = () => { setShowArchive(false); open('inbox'); };
+    const quickScan = (next: Criteria, choices: string[]) => {
+        setCriteria(next); setSelectedTopics(choices); void scan('Discover',next,choices);
+    };
     return <main className="shell">
+        {desktop ? <>
+            <header className="desk-title"><Brand />
+                <button onClick={() => setPresenceMenu(presence[1])}><Light status={account.status}/>
+                    {label(account.status)} ({account.visibility === 2 ? 'Hidden' : 'Visible'}) ﹀</button>
+            </header>
+            <aside className="rail">
+                <button className="identity" onClick={() => open('profile')} aria-label="Profile and preferences">
+                    <Avatar person={account} size={48}/><span><strong>{account.name}</strong>
+                    <small><Light status={account.status}/>{label(account.status)}</small></span>
+                </button>
+                <button className="my-status" onClick={() => setPresenceMenu(presence[0])}><Light status={account.status}/>
+                    {account.status === 'Dostupan' ? 'Available' : label(account.status)} <span>⌄</span></button>
+                <div className="shortcuts">
+                    <button aria-label="Messages" onClick={showInbox}><Icon name="mail"/>{!!unreadCount && <b>{unreadCount}</b>}</button>
+                    <button aria-label="Unread conversations" onClick={() => {
+                        const peer = snapshot.unread[0]?.peer;
+                        if (peer && inbox.has(peer)) open('conversation', avatarPerson(inbox.get(peer)!)); else showInbox();
+                    }}><Icon name="bell"/>{!!snapshot.unread.length && <b>{snapshot.unread.length}</b>}</button>
+                </div>
+                <nav aria-label="Main navigation">{([
+                    ['Graph','graph','Trending'],['Search','discover',null],['Radar','radar','Discover'],
+                    ['Content','file','Channels'],['Friends','contact','Contacts']
+                ] as const).map(([name,icon,target]) => <button key={name}
+                    aria-current={view === target ? 'page' : undefined}
+                    onClick={() => { switchView(target ?? 'Discover'); if (!target) open('filters'); }}>
+                    <Icon name={icon} size={21}/>{name}</button>)}</nav>
+                <div className="rail-bottom">
+                    {presence.slice(2).map(item => <button key={item.key} title={item.title} aria-label={item.title}
+                        onClick={() => setPresenceMenu(item)}><Sprite row={item.row} frame={Math.max(0,item.options.findIndex(([k])=>k===presenceValue(item)))} size={19}/></button>)}
+                </div>
+                <div className="watermark" aria-hidden="true">Ø</div>
+            </aside>
+            <Activity chats={chats} recent={recent} snapshot={snapshot} self={account.id}
+                talk={p => open('conversation',p)} inbox={showInbox}/>
+            <footer className="desk-foot">
+                <span><Light status={online ? 'Dostupan' : 'Van mreže'}/>{online ? 'Connected' : online === false ? 'Reconnecting…' : 'Connecting…'}{online && syncMs !== undefined && ' · '+syncMs+' ms'}</span>
+                <button data-sound-toggle aria-label="Sound effects" aria-pressed={sound} onClick={toggleSound}>
+                    <Icon name={sound ? 'sound':'muted'} size={16}/>Sound: {sound ? 'On':'Off'}<i/></button>
+                <label>Theme <Select aria="Desktop theme" value={theme} options={themes} onChange={setTheme}/></label>
+                <small>Odigo {versionInfo?.desktop && 'v'+versionInfo.desktop.version}</small>
+            </footer>
+        </> : <>
         <header className="topbar"><Brand /><div className="header-actions">
             {view === 'Discover' && <button className="icon-button" data-wing aria-label="Search Filters"
                 title="Search Filters" onClick={() => open('filters')}>
@@ -432,6 +488,7 @@ function App({ account, updateAccount, signOut, restoreSession }: { account: Acc
             })}
         </div>
         {online === false && <p className="notice" role="status">Reconnecting…</p>}
+        </>}
         <section className={`page page-${view.toLowerCase()}`}>
             {view === 'Contacts' && <>
                 <h1>Contact List</h1>
@@ -463,25 +520,34 @@ function App({ account, updateAccount, signOut, restoreSession }: { account: Acc
                 </section>}
             </>}
             {view === 'Discover' && <>
+                {desktop ? <div className="desk-heading"><em>Ø</em> Radar <small>Discover people around you</small></div> : <>
                 <h1>Discover</h1>
-                <p className="subtitle">{topicsSummary}</p>
-                <RadarFace people={dots} scanning={busy} select={person => open('conversation', person)} />
+                <p className="subtitle">{topicsSummary}</p></>}
+                <RadarFace compact={desktop} people={dots} scanning={busy} select={person => open('conversation', person)} />
                 <div className="go-line">
-                    {maxPages > 1 && <button className="metal-button" aria-label="Previous results" disabled={activePage === 0}
+                    {(desktop || maxPages > 1) && <button className="metal-button" aria-label="Previous results" disabled={activePage === 0}
                         onClick={() => setPage(activePage - 1)}>‹</button>}
                     <button className="metal-button go" disabled={busy} onClick={() => void scan(view)}>GO</button>
-                    {maxPages > 1 && <button className="metal-button" aria-label="Next results" disabled={activePage === maxPages - 1}
+                    {(desktop || maxPages > 1) && <button className="metal-button" aria-label="Next results" disabled={activePage === maxPages - 1}
                         onClick={() => setPage(activePage + 1)}>›</button>}
                 </div>
-                <button data-wing className="panel criteria" onClick={() => open('filters')}>
+                {desktop ? <div className="desk-filters">
+                    <label>Topic / Category<Select aria="Topic" value={selectedTopics.length>1?'multi':selectedTopics[0] ?? ''}
+                        options={selectedTopics.length>1 ? [['multi',topicsSummary],...topicOptions] : topicOptions}
+                        any="All Topics" onChange={v => quickScan(criteria,v ? [v] : [])}/></label>
+                    <button title="Refresh" aria-label="Refresh" onClick={() => void scan(view)}>↻</button>
+                    <label>Availability<Select aria="Availability" value={criteria.status ?? ''} options={statuses} any="All statuses"
+                        onChange={v => quickScan({...criteria,status:v},selectedTopics)}/></label>
+                    <button aria-label="Search Filters" title="Search Filters" onClick={() => open('filters')}><Icon name="sliders" size={17}/></button>
+                </div> : <button data-wing className="panel criteria" onClick={() => open('filters')}>
                     <span>Topics: {topicsSummary}</span><span>Age range: {summary('age', 'Any')}</span>
                     <span>Gender: {summary('gender', 'Any')}</span><span>Region: {summary('region', 'World')}</span>
                     <span>Language: {summary('language', 'Any')}</span>
-                </button>
+                </button>}
                 {!busy && !results && filtered && <p className="result-note">Press GO to apply saved filters.</p>}
                 {!busy && (results || (online && !filtered)) && available.length === 0 &&
                     <p className="result-note" role="status">No matching people.</p>}
-                {maxPages > 1 && <p className="result-note" role="status">Page {activePage + 1} of {maxPages}</p>}
+                {!desktop && maxPages > 1 && <p className="result-note" role="status">Page {activePage + 1} of {maxPages}</p>}
             </>}
             {view === 'Channels' && <>
                 <h1>Content Channels</h1><p className="subtitle">All Channels</p>
@@ -507,7 +573,7 @@ function App({ account, updateAccount, signOut, restoreSession }: { account: Acc
                 <section className="panel"><h2>Hot Now</h2>
                     {hotTopics.map(({ topic, name, count }) =>
                         <button key={topic} className="person-row" onClick={() => channelSearch(topic)}>
-                            <strong>{name}</strong><span className="row-arrow">{count} online ›</span>
+                            <strong>{name}</strong>{desktop && <meter aria-label={name} min={0} max={hotTopics[0]?.count || 1} value={count}/>}<span className="row-arrow">{count} online ›</span>
                         </button>)}
                     {hotTopics.length === 0 && <p className="empty">No matching online activity.</p>}
                     {results?.filter(person => !person.demo).map(person => <PersonRow key={person.id} person={person}
@@ -516,10 +582,10 @@ function App({ account, updateAccount, signOut, restoreSession }: { account: Acc
             </>}
             {!panel && !presenceMenu && error && <p role="alert" className="notice">{error}</p>}
         </section>
-        <nav className="navigation" aria-label="Main navigation">
+        {!desktop && <nav className="navigation" aria-label="Main navigation">
             {nav.map(([name, icon]) => <button key={name} aria-current={view === name ? 'page' : undefined}
                 onClick={() => switchView(name)}><Icon name={icon} /><span>{name}</span></button>)}
-        </nav>
+        </nav>}
 
         {presenceMenu && <Modal title={presenceMenu.title} close={() => setPresenceMenu(null)}>
             <div className="dialog-body presence-options">
@@ -556,10 +622,10 @@ function App({ account, updateAccount, signOut, restoreSession }: { account: Acc
                     <button className="metal-button" onClick={() => open('avatars')}>Choose Avatar</button>
                     <button className="metal-button" onClick={() => open('edit-profile')}>Edit Profile</button>
                 </div>
-                <label className="theme-choice">Mobile theme
-                    <Select aria="Mobile theme" value={theme} options={themes} onChange={setTheme} />
+                <label className="theme-choice">{desktop ? "Desktop theme" : "Mobile theme"}
+                    <Select aria={desktop ? "Desktop theme" : "Mobile theme"} value={theme} options={themes} onChange={setTheme} />
                 </label>
-                <a className="classic-link" href="/">Open Classic (Serbian)</a>
+                <a className="classic-link" href={desktop ? "/classic/" : "/"} target={desktop ? "_blank" : undefined} rel="noopener noreferrer">Open Classic (Serbian)</a>
                 <label className="check"><input data-sound-toggle type="checkbox" checked={sound} onChange={toggleSound} /> Sound effects</label>
                 <label className="check"><input type="checkbox" checked={showDemo} onChange={event => {
                     setShowDemo(event.target.checked); setResults(null); setPage(0);

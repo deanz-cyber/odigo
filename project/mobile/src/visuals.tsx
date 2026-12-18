@@ -4,6 +4,9 @@ import { normalizePresenceStatus, presenceStatuses } from '../../radar-filters.m
 import { assetUrl, label, statuses, type Person, type Option } from './model';
 
 const strokes = {
+    graph: 'M8 6a3 3 0 1 0 6 0a3 3 0 1 0 -6 0M2 18a3 3 0 1 0 6 0a3 3 0 1 0 -6 0M16 18a3 3 0 1 0 6 0a3 3 0 1 0 -6 0M10 9l-4 6m7-6 5 6M8 18h8',
+    bell: 'M4 18h16l-2-4v-4a6 6 0 0 0-12 0v4ZM10 21h4',
+    sliders: 'M3 7h4m4 0h10M3 17h10m4 0h4M7 7a2 2 0 1 0 4 0a2 2 0 1 0 -4 0M13 17a2 2 0 1 0 4 0a2 2 0 1 0 -4 0',
     filter: 'M3 4h18l-7 8v6l-4 2v-8Z',
     sound: 'M3 9h4l5-4v14l-5-4H3Zm13-1a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14',
     muted: 'M3 9h4l5-4v14l-5-4H3Zm13 0 6 6m0-6-6 6',
@@ -82,7 +85,9 @@ const positions = [
     [37, 80], [63, 80],
 ];
 export const radarPageSize = positions.length;
-export function RadarFace({ people, scanning, select }: { people: Person[]; scanning: boolean; select: (p: Person) => void }) {
+const ring = [[50,12],[84,31],[84,65],[50,84],[16,65],[16,31]];
+export function RadarFace({ people, scanning, select, compact }: { compact?: boolean; people: Person[]; scanning: boolean; select: (p: Person) => void }) {
+    const points = compact ? ring : positions;
     return <div className={`radar-face ${scanning ? 'scanning' : ''}`}>
         <div className="radar-grid" aria-hidden="true" /><div className="beam" aria-hidden="true" />
         <span className="radar-center" aria-hidden="true">Ø</span>
@@ -90,13 +95,13 @@ export function RadarFace({ people, scanning, select }: { people: Person[]; scan
             aria-label={person.demo ? `${person.name} (demo)` : person.name}
             aria-description={label(person.status)}
             title={`${person.name} · ${label(person.status)}`}
-            className="radar-person" style={{ '--x': `${positions[index][0]}%`, '--y': `${positions[index][1]}%` } as CSSProperties}
+            className="radar-person" style={{ '--x': `${points[index][0]}%`, '--y': `${points[index][1]}%` } as CSSProperties}
             onClick={() => select(person)}>
             <span className="radar-figure"><Sprite row={80} frame={person.gender === 'Ženski' ? 1 : 0} size={35} /></span>
             <span className="radar-portrait"><Avatar person={person} size={35} /></span>
             <RadarStatus status={person.status} />
             <span className="radar-name">
-                <span>{person.name}</span>
+                {compact && <StatusDot status={person.status} size={11}/>}<span>{person.name}</span>
                 {person.demo && <small>Demo</small>}
             </span>
         </button>)}

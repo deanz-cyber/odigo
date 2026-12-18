@@ -1,0 +1,114 @@
+.desktop {
+    --chrome: linear-gradient(#426b9b,#24436b 48%,#172d4e);
+    --edge: 1px solid #7094ba88;
+    --ice: linear-gradient(#f4faff,#d6e4f6);
+    --glint: inset 0 1px 1px #ffffff4d,0 2px 5px #04183166;
+    font: 13px "Segoe UI",Arial,sans-serif;
+}
+.desktop[data-odigo-theme=green] { --chrome:linear-gradient(#437e80,#20565b,#103132); --ice:linear-gradient(#edfff8,#cee8df) }
+.desktop[data-odigo-theme=retro] { --chrome:linear-gradient(#507fba,#274885,#122253) }
+.desktop[data-odigo-theme=compact] {font-family:Tahoma,sans-serif;font-size:12px}
+.desktop .shell:not(.login) {
+    display:grid;width:100%;height:100dvh;min-height:548px;min-width:704px;
+    grid-template-columns: 154px minmax(0,1fr) clamp(196px,27.6vw,295px);
+    grid-template-rows:46px minmax(0,1fr) 32px;
+    grid-template-areas:"title title title" "rail page side" "foot foot foot";
+    padding:0 10px;gap:8px 6px;
+    background:linear-gradient(110deg,#182e4f,#0a203e 23%,#294e78 73%,#163052);
+    box-shadow:inset 0 0 0 1px #80b8ed,inset 0 0 10px #689adc;
+}
+.desktop :is(.rail,.desk-title,.desk-foot,.activity) button {border:0;background:none;padding:0}
+.desktop :is(button,select) { -webkit-app-region:no-drag }
+.desktop button:hover:not(:disabled) {filter:brightness(1.12)}
+.desktop .desk-title,.desktop .desk-foot {
+    display:flex;align-items:center;background:var(--chrome);margin-inline:-9px;
+    border:var(--edge);box-shadow:var(--glint);padding:0 15px;gap:15px;
+}
+.desktop .desk-title {grid-area:title;-webkit-app-region:drag}
+.desktop .desk-title .brand {width:108px;height:32px;object-fit:contain}
+.desktop .desk-title button,.desktop .my-status,.desktop .desk-foot select {
+    display:flex;align-items:center;gap:6px;border:var(--edge);border-radius:7px;
+    background:linear-gradient(#34557b,#142c4c);color:#ecf7ff;padding:6px 8px;font-size:11px;
+}
+.desktop .lamp {display:inline-block;width:9px;height:9px;flex:none;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff,var(--bulb) 42%,#06153666);box-shadow:0 0 4px var(--bulb)}
+.lamp.green {--bulb:#3cdb63}.lamp.red {--bulb:#fa554c}.lamp.gold {--bulb:#ffbf2a}.lamp.gray {--bulb:#8798af}
+.desktop .rail {grid-area:rail;display:flex;flex-direction:column;padding:9px 5px;border-radius:11px;border:var(--edge);background:linear-gradient(#34517a,#192e50 36%,#102441);box-shadow:var(--glint)}
+.desktop .identity {display:flex;align-items:center;text-align:left;gap:9px;margin:3px 3px 9px}
+.desktop .identity span {min-width:0}
+.desktop .identity strong {display:block;font-size:15px;max-width:82px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.desktop .identity small {display:flex;gap:5px;align-items:center;margin-top:6px}
+.desktop .my-status {margin:0 3px 9px;font-size:12px}
+.desktop .my-status span {margin-left:auto}
+.desktop .shortcuts,.desktop .rail-bottom {display:flex;gap:10px;padding:8px 3px;border-top:var(--edge)}
+.desktop .shortcuts button,.desktop .rail-bottom button {position:relative;flex:1;border-radius:7px;border:var(--edge);height:32px;background:var(--chrome);box-shadow:var(--glint);display:grid;place-items:center}
+.desktop .shortcuts b {position:absolute;right:5px;top:-6px;background:#ce3657;border-radius:12px;padding:1px 4px;font-size:10px}
+.desktop .rail nav {display:grid;margin-top:3px;background:#203b5e;border-radius:9px;overflow:hidden}
+.desktop .rail nav button {display:flex;align-items:center;padding:0 14px;gap:15px;height:36px;border-top:var(--edge);font-weight:600;text-shadow:0 1px 2px #06192c;background:linear-gradient(110deg,#345378,#1a3152)}
+.desktop .rail nav button[aria-current] {background:linear-gradient(#78dbff,#2695d8);box-shadow:inset 0 0 6px #fff;border-radius:8px}
+.desktop .rail-bottom {margin-top:auto;border:0}
+.desktop .watermark {display:flex;align-items:center;gap:10px;font:italic 30px Arial;color:#6994bb99;padding:0 10px}
+.desktop .watermark:before,.desktop .watermark:after {content:'';height:4px;border-block:var(--edge);flex:1}
+.desktop .shell>.page {grid-area:page;width:100%;max-width:none;padding:8px;overflow:auto;border-radius:12px;background:var(--panel);gap:7px;scrollbar-width:thin}
+.desktop .shell>.page-discover {
+    padding:0 7px 7px;position:relative;display:grid;grid-template-rows:33px minmax(0,1fr) 34px 72px;gap:5px;
+    background:linear-gradient(#acc8e7,#90b2d8);box-shadow:inset 0 0 6px #345780;
+}
+.desktop .desk-heading {margin:0 -7px;display:flex;align-items:center;gap:9px;padding:0 12px;font-weight:700;font-size:16px;background:var(--chrome);text-shadow:0 1px 1px #0c243e}
+.desktop .desk-heading em {font-size:21px;color:#a2ddff}
+.desktop .desk-heading small {font-size:10px;color:#d4ecff;font-weight:400;margin-left:6px}
+.desktop .shell .page .radar-face {
+    width:min(98%,calc(100dvh - 263px));align-self:center;box-shadow:0 0 0 2px #4774a9,0 0 12px #4bc6fc,inset 0 0 15px #020d28;
+    background:radial-gradient(circle,#145175,#0d3055 64%,#051a39);border:2px solid #96e3ff
+}
+.desktop .radar-grid {inset:0;background:linear-gradient(90deg,transparent 49.8%,#74d7ff55 50%,transparent 50.3%),linear-gradient(transparent 49.8%,#74d7ff55 50%,transparent 50.3%),repeating-radial-gradient(circle,transparent 0 calc(14% - 1px),#6dbad94a 14%,transparent calc(14% + 1px))}
+.desktop .beam {opacity:1;inset:0;background:conic-gradient(transparent,#34ffd339 30deg,#50ffd9be 44deg,#9fffea 45deg,transparent 46deg);animation:scan 12s linear infinite}
+.desktop .scanning .beam {animation-duration:1s}
+@media(prefers-reduced-motion:reduce){.desktop .beam {animation:none}}
+.desktop .radar-center {font-size:0;width:9px;height:9px;background:white;box-shadow:0 0 6px 3px cyan,0 0 23px 6px #45ffdd;border-radius:50%}
+.desktop .radar-person {width:38px;height:38px}
+.desktop .radar-person .radar-portrait {visibility:visible;border-radius:50%;overflow:hidden;border:1px solid #b2eeff}
+.desktop .radar-figure,.desktop .radar-status {display:none}
+.desktop .radar-name {display:flex;align-items:center;gap:3px;border:1px solid #94c8de;border-radius:12px;background:#0b253e;padding:2px 5px;max-width:82px;top:30px}
+.desktop .radar-name small {font-size:8px}
+.desktop .go-line {gap:15px}
+.desktop .go-line button,.desktop .desk-filters button {display:grid;place-items:center;border:1px solid #ddedff99;border-radius:8px;background:var(--chrome);box-shadow:var(--glint);height:31px;min-height:0;width:54px;font:bold 25px/1 Arial}
+.desktop .go-line button.go {width:42%;background:linear-gradient(#a0ffe9,#45e1ce 80%,#37beaf);color:#0c3851;text-shadow:none;font:bold 17px Arial;border:2px solid #387693;box-shadow:0 2px 6px #316990,inset 0 1px 4px white}
+.desktop .desk-filters {display:grid;grid-template-columns:1fr 36px;gap:4px 10px;background:#d1e5faad;padding:7px 8px;border-radius:11px;align-items:center;color:#1a3550}
+.desktop .desk-filters label {display:grid;grid-template-columns:44% 56%;align-items:center;font-size:11px;font-weight:600}
+.desktop .desk-filters select {min-height:24px;height:24px;padding:1px 5px;font-size:11px;color-scheme:light;background:var(--ice)}
+.desktop .desk-filters button {width:36px;height:25px;font-size:19px}
+.desktop .page-discover :is(.result-note,.notice) {position:absolute;top:52%;left:50%;transform:translateX(-50%);background:#102b4ded;padding:5px 10px;border-radius:9px;pointer-events:none;font-size:12px}
+.desktop .activity {grid-area:side;display:grid;grid-template-rows:minmax(150px,36%) minmax(0,1fr);gap:9px;padding:33px 4px 5px;background:linear-gradient(#34547b,#91b4d6);border-radius:11px;box-shadow:var(--glint)}
+.desktop .activity section {background:var(--ice);border-radius:10px;box-shadow:0 2px 6px #16375b99;display:grid;grid-template-rows:30px 1fr;overflow:hidden;color:#132b49}
+.desktop .activity section>div {overflow:auto;scrollbar-width:thin;color-scheme:light}
+.desktop .activity .activity-title {display:flex;align-items:center;gap:8px;font-weight:700;font-size:12px;background:linear-gradient(#f8fcff,#cbdaf0);padding:0 10px;text-align:left}
+.desktop .activity-row {display:grid;width:100%;grid-template-columns:31px minmax(0,1fr) auto;gap:6px;align-items:center;height:35px;padding:2px 7px;text-align:left;border-top:1px solid #b3cde277}
+.desktop .activity section:first-child .activity-row {height:40px}
+.desktop .activity-row:hover {background:#b2defd;filter:none}
+.desktop .activity-row>span:first-child {display:flex;position:relative}
+.desktop .activity-row .lamp {position:absolute;bottom:0;right:0}
+.desktop .activity-row :is(strong,small,time,b) {display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:10px}
+.desktop .activity-row strong {font-size:12px}
+.desktop .activity-row time {font-size:9px}
+.desktop .activity-row b {background:#9ce7fb;border-radius:6px;text-align:center}
+.desktop .activity p {padding:13px;color:#435f7b;font-size:12px;line-height:1.5}
+.desktop .desk-foot {grid-area:foot;font-size:11px}
+.desktop .desk-foot :is(span,label,button) {display:flex;align-items:center;gap:6px}
+.desktop .desk-foot span {margin-right:auto}
+.desktop .desk-foot select {height:22px;min-height:0;padding:1px 5px;background:#203c60}
+.desktop .desk-foot button i {width:33px;border-radius:12px;background:#647e92;padding:2px}
+.desktop .desk-foot button i:before {content:'';display:block;background:white;width:12px;height:12px;border-radius:50%}
+.desktop .desk-foot button[aria-pressed=true] i {background:#20c892}
+.desktop .desk-foot button[aria-pressed=true] i:before {margin-left:auto}
+.desktop .login:before {content:'';position:fixed;inset:0 0 auto;height:40px;-webkit-app-region:drag}
+.desktop dialog {max-height:calc(100dvh - 58px);margin:46px auto auto}
+.desktop .rail .my-status {background:linear-gradient(#34557b,#142c4c);border:var(--edge);padding:6px 8px}
+.desktop .desk-filters button {color:#effaff}
+.desktop .go-line .go {min-width:0}
+.desktop .activity .avatar {border-radius:50%;box-shadow:0 1px 3px #19376288}
+.desktop .page-trending meter {width:27%;accent-color:#55e5cc}
+.desktop .page:not(.page-discover) {font-size:13px}
+.desktop .page:not(.page-discover)>* {flex-shrink:0}
+.desktop .rail nav button:hover {background:linear-gradient(#4e82ad,#244d79)}
+.desktop .desk-title button {border:var(--edge);background:#122b4b70;padding:6px 10px}
+.desktop .rail .shortcuts button {background:var(--chrome)}
