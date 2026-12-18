@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
-import { createHash, randomBytes } from 'node:crypto';
-import { chmodSync, mkdirSync } from 'node:fs';
+import { createHash, randomBytes, sign, verify } from 'node:crypto';
+import { chmodSync, mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { filters, finderVisibility, normalizePresenceStatus, offlineStatus, presenceStatuses } from './radar-filters.mjs';
@@ -11,8 +11,12 @@ export const profileFields = ['id', 'name', 'topic', 'avatar_id', 'visibility', 
 const editableFields = new Set(profileFields.filter(field => field !== 'id' && field !== 'name'));
 const profileProjection = profileFields.join(', ');
 const activeSessionOwners = 'SELECT owner_id FROM sessions WHERE last_used >= ?';
-const schemaVersion = 4;
+const schemaVersion = 5;
 const demoPeer = /^demo-[1-4]$/;
+const validChannels = ['stable', 'beta', 'dev'];
+const validPlatforms = ['desktop', 'android', 'web', 'server', 'api'];
+const validArchitectures = ['x64', 'arm64', 'universal', 'all'];
+const validStatuses = ['draft', 'published', 'withdrawn', 'deprecated'];
 
 export function databasePath() {
     if (process.env.RADAR_DB_PATH === ':memory:') return ':memory:';
@@ -99,6 +103,58 @@ const schema = `
         window_start INTEGER NOT NULL,
         attempts INTEGER NOT NULL
     ) STRICT;
+    CREATE TABLE IF NOT EXISTS odigo_releases (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        version TEXT NOT NULL,
+        channel TEXT NOT NULL CHECK (channel IN ('stable','beta','dev')),
+        platform TEXT NOT NULL CHECK (platform IN ('desktop','android','web','server','api')),
+        architecture TEXT NOT NULL CHECK (architecture IN ('x64','arm64','universal','all')),
+        status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','published','withdrawn','deprecated')),
+        release_notes TEXT NOT NULL DEFAULT '',
+        minimum_client_version TEXT NOT NULL DEFAULT '1.0.0',
+        mandatory INTEGER NOT NULL DEFAULT 0 CHECK (mandatory IN (0,1)),
+        rollout_percentage INTEGER NOT NULL DEFAULT 100 CHECK (rollout_percentage BETWEEN 0 AND 100),
+        created_at INTEGER NOT NULL,
+        published_at INTEGER,
+        created_by TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+        UNIQUE (version, channel, platform, architecture)
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS releases_channel_platform ON odigo_releases(channel, platform, architecture);
+    CREATE INDEX IF NOT EXISTS releases_status ON odigo_releases(status);
+    CREATE TABLE IF NOT EXISTS odigo_release_packages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        release_id INTEGER NOT NULL REFERENCES odigo_releases(id) ON DELETE CASCADE,
+        filename TEXT NOT NULL,
+        url TEXT NOT NULL,
+        size INTEGER NOT NULL,
+        sha512 TEXT NOT NULL,
+        signature TEXT,
+        signature_algorithm TEXT DEFAULT 'RSA-SHA256',
+        architecture TEXT NOT NULL CHECK (architecture IN ('x64','arm64','universal','all')),
+        created_at INTEGER NOT NULL,
+        UNIQUE (release_id, filename)
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS release_packages_release ON odigo_release_packages(release_id);
+    CREATE TABLE IF NOT EXISTS odigo_release_rollout (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        release_id INTEGER NOT NULL REFERENCES odigo_releases(id) ON DELETE CASCADE,
+        account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+        assigned_at INTEGER NOT NULL,
+        installed_at INTEGER,
+        status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','installed','failed','skipped')),
+        UNIQUE (release_id, account_id)
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS release_rollout_release ON odigo_release_rollout(release_id);
+    CREATE INDEX IF NOT EXISTS release_rollout_account ON odigo_release_rollout(account_id);
+    CREATE TABLE IF NOT EXISTS odigo_update_keys (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        key_id TEXT NOT NULL UNIQUE,
+        public_key TEXT NOT NULL,
+        algorithm TEXT NOT NULL DEFAULT 'RSA-SHA256',
+        active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0,1)),
+        created_at INTEGER NOT NULL,
+        revoked_at INTEGER
+    ) STRICT;
 `;
 
 function tokenHash(token) {
@@ -139,6 +195,62 @@ export function openRadarStore(filename = databasePath()) {
         }
         if (version > 0 && version < 4) {
             db.prepare('UPDATE profiles SET status = ? WHERE status = ?').run(normalizePresenceStatus('Zauzet'), 'Zauzet');
+        }
+        if (version === 4) {
+            db.exec(`
+                CREATE TABLE IF NOT EXISTS odigo_releases (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    version TEXT NOT NULL,
+                    channel TEXT NOT NULL CHECK (channel IN ('stable','beta','dev')),
+                    platform TEXT NOT NULL CHECK (platform IN ('desktop','android','web','server','api')),
+                    architecture TEXT NOT NULL CHECK (architecture IN ('x64','arm64','universal','all')),
+                    status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','published','withdrawn','deprecated')),
+                    release_notes TEXT NOT NULL DEFAULT '',
+                    minimum_client_version TEXT NOT NULL DEFAULT '1.0.0',
+                    mandatory INTEGER NOT NULL DEFAULT 0 CHECK (mandatory IN (0,1)),
+                    rollout_percentage INTEGER NOT NULL DEFAULT 100 CHECK (rollout_percentage BETWEEN 0 AND 100),
+                    created_at INTEGER NOT NULL,
+                    published_at INTEGER,
+                    created_by TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+                    UNIQUE (version, channel, platform, architecture)
+                ) STRICT;
+                CREATE INDEX IF NOT EXISTS releases_channel_platform ON odigo_releases(channel, platform, architecture);
+                CREATE INDEX IF NOT EXISTS releases_status ON odigo_releases(status);
+                CREATE TABLE IF NOT EXISTS odigo_release_packages (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    release_id INTEGER NOT NULL REFERENCES odigo_releases(id) ON DELETE CASCADE,
+                    filename TEXT NOT NULL,
+                    url TEXT NOT NULL,
+                    size INTEGER NOT NULL,
+                    sha512 TEXT NOT NULL,
+                    signature TEXT,
+                    signature_algorithm TEXT DEFAULT 'RSA-SHA256',
+                    architecture TEXT NOT NULL CHECK (architecture IN ('x64','arm64','universal','all')),
+                    created_at INTEGER NOT NULL,
+                    UNIQUE (release_id, filename)
+                ) STRICT;
+                CREATE INDEX IF NOT EXISTS release_packages_release ON odigo_release_packages(release_id);
+                CREATE TABLE IF NOT EXISTS odigo_release_rollout (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    release_id INTEGER NOT NULL REFERENCES odigo_releases(id) ON DELETE CASCADE,
+                    account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+                    assigned_at INTEGER NOT NULL,
+                    installed_at INTEGER,
+                    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','installed','failed','skipped')),
+                    UNIQUE (release_id, account_id)
+                ) STRICT;
+                CREATE INDEX IF NOT EXISTS release_rollout_release ON odigo_release_rollout(release_id);
+                CREATE INDEX IF NOT EXISTS release_rollout_account ON odigo_release_rollout(account_id);
+                CREATE TABLE IF NOT EXISTS odigo_update_keys (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    key_id TEXT NOT NULL UNIQUE,
+                    public_key TEXT NOT NULL,
+                    algorithm TEXT NOT NULL DEFAULT 'RSA-SHA256',
+                    active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0,1)),
+                    created_at INTEGER NOT NULL,
+                    revoked_at INTEGER
+                ) STRICT;
+            `);
         }
         // Additive table. Older Classic builds can still open this database.
         db.exec(`
@@ -449,6 +561,223 @@ export function openRadarStore(filename = databasePath()) {
                 if (db.prepare('PRAGMA foreign_key_check').get()) throw new Error('Uvoz ne prolazi proveru veza između podataka.');
                 return Object.fromEntries(groups.map(([table]) => [table, db.prepare(`SELECT count(*) AS count FROM ${table}`).get().count]));
             });
+        },
+        releases: {
+            create(data) {
+                return transaction(() => {
+                    const { version, channel, platform, architecture, release_notes, minimum_client_version, mandatory, rollout_percentage, created_by } = data;
+                    if (!validChannels.includes(channel)) throw new Error('Invalid channel');
+                    if (!validPlatforms.includes(platform)) throw new Error('Invalid platform');
+                    if (!validArchitectures.includes(architecture)) throw new Error('Invalid architecture');
+                    const now = Date.now();
+                    const result = db.prepare(`INSERT INTO odigo_releases
+                        (version, channel, platform, architecture, release_notes, minimum_client_version, mandatory, rollout_percentage, created_at, created_by)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+                        .run(version, channel, platform, architecture, release_notes ?? '', minimum_client_version ?? '1.0.0', mandatory ? 1 : 0, rollout_percentage ?? 100, now, created_by);
+                    return { id: result.lastInsertRowid, ...data, created_at: now, status: 'draft' };
+                });
+            },
+            get(id) {
+                return db.prepare('SELECT * FROM odigo_releases WHERE id = ?').get(id);
+            },
+            getByVersionChannelPlatform(version, channel, platform, architecture) {
+                return db.prepare('SELECT * FROM odigo_releases WHERE version = ? AND channel = ? AND platform = ? AND architecture = ?')
+                    .get(version, channel, platform, architecture);
+            },
+            list({ channel, platform, architecture, status, limit = 50, before } = {}) {
+                let query = 'SELECT * FROM odigo_releases WHERE 1=1';
+                const params = [];
+                if (channel) { query += ' AND channel = ?'; params.push(channel); }
+                if (platform) { query += ' AND platform = ?'; params.push(platform); }
+                if (architecture) { query += ' AND architecture = ?'; params.push(architecture); }
+                if (status) { query += ' AND status = ?'; params.push(status); }
+                if (before) { query += ' AND id < ?'; params.push(before); }
+                query += ' ORDER BY id DESC LIMIT ?';
+                params.push(limit + 1);
+                const rows = db.prepare(query).all(...params);
+                return { releases: rows.slice(0, limit), next: rows.length > limit ? rows[limit - 1].id : null };
+            },
+            update(id, data) {
+                return transaction(() => {
+                    const fields = Object.keys(data).filter(k => !['id', 'created_at', 'created_by', 'published_at'].includes(k));
+                    if (!fields.length) return this.get(id);
+                    const setClause = fields.map(f => `${f} = ?`).join(', ');
+                    const params = [...fields.map(f => data[f]), id];
+                    db.prepare(`UPDATE odigo_releases SET ${setClause} WHERE id = ?`).run(...params);
+                    return this.get(id);
+                });
+            },
+            publish(id, actor) {
+                return transaction(() => {
+                    const release = this.get(id);
+                    if (!release) throw new Error('Release not found');
+                    if (release.status !== 'draft') throw new Error('Only draft releases can be published');
+                    const now = Date.now();
+                    db.prepare('UPDATE odigo_releases SET status = ?, published_at = ? WHERE id = ?').run('published', now, id);
+                    return { ...release, status: 'published', published_at: now };
+                });
+            },
+            withdraw(id, actor) {
+                return transaction(() => {
+                    const release = this.get(id);
+                    if (!release) throw new Error('Release not found');
+                    if (release.status !== 'published') throw new Error('Only published releases can be withdrawn');
+                    db.prepare('UPDATE odigo_releases SET status = ? WHERE id = ?').run('withdrawn', id);
+                    return { ...release, status: 'withdrawn' };
+                });
+            },
+            deprecate(id, actor) {
+                return transaction(() => {
+                    const release = this.get(id);
+                    if (!release) throw new Error('Release not found');
+                    db.prepare('UPDATE odigo_releases SET status = ? WHERE id = ?').run('deprecated', id);
+                    return { ...release, status: 'deprecated' };
+                });
+            },
+            delete(id) {
+                return transaction(() => {
+                    const result = db.prepare('DELETE FROM odigo_releases WHERE id = ? AND status = ?').run(id, 'draft');
+                    return result.changes > 0;
+                });
+            },
+        },
+        releasePackages: {
+            add(data) {
+                return transaction(() => {
+                    const { release_id, filename, url, size, sha512, signature, signature_algorithm, architecture } = data;
+                    const now = Date.now();
+                    const result = db.prepare(`INSERT INTO odigo_release_packages
+                        (release_id, filename, url, size, sha512, signature, signature_algorithm, architecture, created_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+                        .run(release_id, filename, url, size, sha512, signature ?? null, signature_algorithm ?? 'RSA-SHA256', architecture, now);
+                    return { id: result.lastInsertRowid, ...data, created_at: now };
+                });
+            },
+            getByRelease(release_id) {
+                return db.prepare('SELECT * FROM odigo_release_packages WHERE release_id = ? ORDER BY created_at').all(release_id);
+            },
+            get(id) {
+                return db.prepare('SELECT * FROM odigo_release_packages WHERE id = ?').get(id);
+            },
+            delete(id) {
+                return db.prepare('DELETE FROM odigo_release_packages WHERE id = ?').run(id).changes > 0;
+            },
+            verifyPackage(package_id, fileBuffer) {
+                const pkg = this.get(package_id);
+                if (!pkg) return { valid: false, error: 'Package not found' };
+                const hash = createHash('sha512').update(fileBuffer).digest('hex');
+                if (hash !== pkg.sha512) return { valid: false, error: 'SHA-512 mismatch' };
+                if (pkg.signature) {
+                    const key = db.prepare('SELECT public_key, algorithm FROM odigo_update_keys WHERE active = 1 ORDER BY created_at DESC LIMIT 1').get();
+                    if (!key) return { valid: false, error: 'No active verification key' };
+                    const isValid = verify(key.algorithm, fileBuffer, Buffer.from(pkg.signature, 'base64'), key.public_key);
+                    if (!isValid) return { valid: false, error: 'Signature verification failed' };
+                }
+                return { valid: true };
+            },
+        },
+        releaseRollout: {
+            assign(release_id, account_id) {
+                return transaction(() => {
+                    const release = db.prepare('SELECT rollout_percentage FROM odigo_releases WHERE id = ?').get(release_id);
+                    if (!release) throw new Error('Release not found');
+                    const rollout = release.rollout_percentage;
+                    const hash = createHash('sha256').update(`${release_id}:${account_id}`).digest('hex');
+                    const bucket = parseInt(hash.slice(0, 8), 16) % 100;
+                    if (bucket >= rollout) return { assigned: false, reason: 'outside_rollout' };
+                    const now = Date.now();
+                    db.prepare(`INSERT OR IGNORE INTO odigo_release_rollout (release_id, account_id, assigned_at, status)
+                        VALUES (?, ?, ?, 'pending')`).run(release_id, account_id, now);
+                    return { assigned: true, bucket };
+                });
+            },
+            getStatus(release_id, account_id) {
+                return db.prepare('SELECT * FROM odigo_release_rollout WHERE release_id = ? AND account_id = ?').get(release_id, account_id);
+            },
+            markInstalled(release_id, account_id) {
+                const now = Date.now();
+                db.prepare(`UPDATE odigo_release_rollout SET status = ?, installed_at = ? WHERE release_id = ? AND account_id = ?`)
+                    .run('installed', now, release_id, account_id);
+            },
+            markFailed(release_id, account_id) {
+                db.prepare(`UPDATE odigo_release_rollout SET status = ? WHERE release_id = ? AND account_id = ?`)
+                    .run('failed', release_id, account_id);
+            },
+            markSkipped(release_id, account_id) {
+                db.prepare(`UPDATE odigo_release_rollout SET status = ? WHERE release_id = ? AND account_id = ?`)
+                    .run('skipped', release_id, account_id);
+            },
+            stats(release_id) {
+                const total = db.prepare('SELECT count(*) as count FROM odigo_release_rollout WHERE release_id = ?').get(release_id)?.count ?? 0;
+                const installed = db.prepare('SELECT count(*) as count FROM odigo_release_rollout WHERE release_id = ? AND status = ?').get(release_id, 'installed')?.count ?? 0;
+                const failed = db.prepare('SELECT count(*) as count FROM odigo_release_rollout WHERE release_id = ? AND status = ?').get(release_id, 'failed')?.count ?? 0;
+                const pending = db.prepare('SELECT count(*) as count FROM odigo_release_rollout WHERE release_id = ? AND status = ?').get(release_id, 'pending')?.count ?? 0;
+                const skipped = db.prepare('SELECT count(*) as count FROM odigo_release_rollout WHERE release_id = ? AND status = ?').get(release_id, 'skipped')?.count ?? 0;
+                return { total, installed, failed, pending, skipped };
+            },
+        },
+        updateKeys: {
+            add(key_id, public_key, algorithm = 'RSA-SHA256') {
+                const now = Date.now();
+                db.prepare(`INSERT INTO odigo_update_keys (key_id, public_key, algorithm, active, created_at)
+                    VALUES (?, ?, ?, 1, ?)`).run(key_id, public_key, algorithm, now);
+                return { key_id, public_key, algorithm, active: 1, created_at: now };
+            },
+            list() {
+                return db.prepare('SELECT * FROM odigo_update_keys ORDER BY created_at DESC').all();
+            },
+            revoke(key_id) {
+                const now = Date.now();
+                db.prepare('UPDATE odigo_update_keys SET active = 0, revoked_at = ? WHERE key_id = ?').run(now, key_id);
+            },
+            getActive() {
+                return db.prepare('SELECT * FROM odigo_update_keys WHERE active = 1 ORDER BY created_at DESC LIMIT 1').get();
+            },
+        },
+        getLatestRelease(channel, platform, architecture, currentVersion) {
+            const release = db.prepare(`
+                SELECT r.*,
+                    (SELECT json_group_array(json_object(
+                        'id', p.id, 'filename', p.filename, 'url', p.url, 'size', p.size, 'sha512', p.sha512,
+                        'signature', p.signature, 'signature_algorithm', p.signature_algorithm, 'architecture', p.architecture
+                    )) FROM odigo_release_packages p WHERE p.release_id = r.id) as packages
+                FROM odigo_releases r
+                WHERE r.channel = ? AND r.platform = ? AND r.architecture IN (?, 'all') AND r.status = 'published'
+                ORDER BY
+                    CAST(SUBSTR(r.version, 1, INSTR(r.version || '.', '.') - 1) AS INTEGER) DESC,
+                    CAST(SUBSTR(SUBSTR(r.version, INSTR(r.version || '.', '.') + 1), 1, INSTR(SUBSTR(r.version, INSTR(r.version || '.', '.') + 1) || '.', '.') - 1) AS INTEGER) DESC,
+                    CAST(SUBSTR(r.version, INSTR(r.version || '.', '.', INSTR(r.version || '.', '.') + 1) + 1) AS INTEGER) DESC
+                LIMIT 1
+            `).get(channel, platform, architecture);
+            if (release && release.packages) {
+                release.packages = JSON.parse(release.packages).filter(p => p !== null);
+            }
+            return release;
+        },
+        checkUpdate(channel, platform, architecture, currentVersion, accountId) {
+            const release = this.getLatestRelease(channel, platform, architecture, currentVersion);
+            if (!release) return { updateAvailable: false };
+            const compare = (a, b) => {
+                const [aMaj, aMin, aPat] = a.split('.').map(Number);
+                const [bMaj, bMin, bPat] = b.split('.').map(Number);
+                if (aMaj !== bMaj) return aMaj - bMaj;
+                if (aMin !== bMin) return aMin - bMin;
+                return aPat - bPat;
+            };
+            if (compare(release.version, currentVersion) <= 0) return { updateAvailable: false };
+            if (accountId && release.rollout_percentage < 100) {
+                const rollout = this.releaseRollout.assign(release.id, accountId);
+                if (!rollout.assigned) return { updateAvailable: false, reason: 'outside_rollout' };
+            }
+            return {
+                updateAvailable: true,
+                version: release.version,
+                releaseNotes: release.release_notes,
+                releaseDate: release.published_at,
+                mandatory: Boolean(release.mandatory),
+                minimumClientVersion: release.minimum_client_version,
+                packages: release.packages,
+            };
         },
     };
 }

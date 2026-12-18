@@ -1,0 +1,32 @@
+Odigo Desktop - End User License Agreement
+
+Copyright (c) 2026 Odigo. All rights reserved.
+
+This software is licensed, not sold. By installing and using Odigo Desktop, you agree to the terms of this license.
+
+1. GRANT OF LICENSE
+   Odigo grants you a non-exclusive, non-transferable license to use the Software for personal or commercial purposes.
+
+2. RESTRICTIONS
+   You may not:
+   - Reverse engineer, decompile, or disassemble the Software
+   - Remove or alter any proprietary notices
+   - Distribute, sublicense, or transfer the Software
+   - Use the Software for any illegal purpose
+
+3. UPDATES
+   The Software may automatically check for and install updates. By using the Software, you consent to automatic updates.
+
+4. DISCLAIMER OF WARRANTY
+   THE SOFTWARE IS PROVIDED "AS IS" WITHOUT WARRANTY OF ANY KIND.
+
+5. LIMITATION OF LIABILITY
+   IN NO EVENT SHALL ODIGO BE LIABLE FOR ANY DAMAGES ARISING FROM USE OF THE SOFTWARE.
+
+6. TERMINATION
+   This license terminates automatically if you breach any term.
+
+7. GOVERNING LAW
+   This agreement is governed by applicable law.
+
+By clicking "I Agree" or installing the Software, you accept these terms.

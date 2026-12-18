@@ -284,7 +284,274 @@ async function audit() {
     return [element('h2', 'Audit log'), wrap, more];
 }
 
-const views = { overview, users, settings, api: endpoints, audit };
+async function releases(version) {
+    const channels = ['stable', 'beta', 'dev'];
+    const platforms = ['desktop', 'android', 'web', 'server', 'api'];
+    const architectures = ['x64', 'arm64', 'universal', 'all'];
+    const statuses = ['draft', 'published', 'withdrawn', 'deprecated'];
+
+    const filterForm = element('form');
+    filterForm.className = 'actions';
+    const channelSelect = element('select');
+    channelSelect.name = 'channel';
+    channelSelect.append(element('option', 'All channels', { value: '' }));
+    for (const c of channels) channelSelect.append(element('option', c, { value: c }));
+    const platformSelect = element('select');
+    platformSelect.name = 'platform';
+    platformSelect.append(element('option', 'All platforms', { value: '' }));
+    for (const p of platforms) platformSelect.append(element('option', p, { value: p }));
+    const archSelect = element('select');
+    archSelect.name = 'architecture';
+    archSelect.append(element('option', 'All architectures', { value: '' }));
+    for (const a of architectures) archSelect.append(element('option', a, { value: a }));
+    const statusSelect = element('select');
+    statusSelect.name = 'status';
+    statusSelect.append(element('option', 'All statuses', { value: '' }));
+    for (const s of statuses) statusSelect.append(element('option', s, { value: s }));
+    const filterSubmit = element('button', 'Filter');
+    filterForm.append(
+        element('label', 'Channel ', channelSelect),
+        element('label', 'Platform ', platformSelect),
+        element('label', 'Architecture ', archSelect),
+        element('label', 'Status ', statusSelect),
+        filterSubmit
+    );
+
+    const createBtn = button('Create Release', () => showCreateRelease());
+    createBtn.className = 'primary';
+    const actionsBar = element('div', undefined, createBtn);
+    actionsBar.className = 'actions';
+
+    const { wrap, body } = table(['Version', 'Channel', 'Platform', 'Arch', 'Status', 'Rollout %', 'Mandatory', 'Created', 'Actions']);
+    let cursor;
+    let requestVersion = 0;
+
+    const more = button('Next page', async () => load(cursor));
+    const previous = button('First page', async () => load());
+
+    async function load(after = '') {
+        const call = ++requestVersion;
+        const params = new URLSearchParams();
+        const formData = new FormData(filterForm);
+        for (const [key, value] of formData) if (value) params.set(key, value);
+        if (after) params.set('before', after);
+        params.set('limit', String(pageSize));
+        const data = await api('admin/releases?' + params);
+        if (call !== requestVersion || version !== renderVersion) return;
+        cursor = data.next;
+        more.hidden = !cursor;
+        previous.hidden = !after;
+        body.replaceChildren();
+        if (!data.releases.length) {
+            row(body, ['No releases found.', '', '', '', '', '', '', '', '']);
+            return;
+        }
+        for (const release of data.releases) {
+            const actions = element('div');
+            actions.className = 'actions';
+            const detailLink = element('a', 'Details');
+            detailLink.href = '#release-details';
+            detailLink.className = 'button';
+            detailLink.addEventListener('click', event => {
+                event.preventDefault();
+                void run(async () => showReleaseDetails(release.id), detailLink);
+            });
+            actions.append(detailLink);
+
+            if (account.role === 'admin') {
+                if (release.status === 'draft') {
+                    actions.append(button('Edit', () => showEditRelease(release)),
+                        button('Publish', () => publishRelease(release.id)),
+                        button('Delete', () => deleteRelease(release.id)));
+                } else if (release.status === 'published') {
+                    actions.append(button('Withdraw', () => withdrawRelease(release.id)),
+                        button('Deprecate', () => deprecateRelease(release.id)));
+                } else if (release.status === 'withdrawn') {
+                    actions.append(button('Deprecate', () => deprecateRelease(release.id)));
+                }
+            }
+
+            row(body, [
+                release.version,
+                release.channel,
+                release.platform,
+                release.architecture,
+                release.status,
+                release.rollout_percentage + '%',
+                release.mandatory ? 'Yes' : 'No',
+                date(release.created_at),
+                actions,
+            ]);
+        }
+    }
+
+    filterForm.addEventListener('submit', event => {
+        event.preventDefault();
+        void run(() => load(), filterSubmit);
+    });
+
+    async function publishRelease(id) {
+        await api('admin/releases/publish?id=' + id, 'POST');
+        await load();
+        inform('Release published.');
+    }
+    async function withdrawRelease(id) {
+        await api('admin/releases/withdraw?id=' + id, 'POST');
+        await load();
+        inform('Release withdrawn.');
+    }
+    async function deprecateRelease(id) {
+        await api('admin/releases/deprecate?id=' + id, 'POST');
+        await load();
+        inform('Release deprecated.');
+    }
+    async function deleteRelease(id) {
+        if (!confirm('Delete this draft release?')) return;
+        await api('admin/releases?id=' + id, 'DELETE');
+        await load();
+        inform('Release deleted.');
+    }
+
+    async function showReleaseDetails(id) {
+        const data = await api('admin/releases?id=' + id);
+        const release = data;
+        const dialog = createReleaseDialog(release, true);
+        dialog.showModal();
+    }
+
+    async function showCreateRelease() {
+        const dialog = createReleaseDialog(null, false);
+        dialog.showModal();
+    }
+
+    async function showEditRelease(release) {
+        const dialog = createReleaseDialog(release, true);
+        dialog.showModal();
+    }
+
+    function createReleaseDialog(release, isEdit) {
+        const title = element('h2', isEdit ? 'Edit Release' : 'Create Release');
+        title.id = 'release-dialog-title';
+        const form = element('form');
+        form.className = 'settings';
+
+        const versionInput = element('input');
+        versionInput.name = 'version';
+        versionInput.type = 'text';
+        versionInput.pattern = '\\d+\\.\\d+\\.\\d+';
+        versionInput.required = true;
+        versionInput.placeholder = '2.0.0';
+        if (isEdit) versionInput.disabled = true;
+
+        const channelSelect = element('select');
+        channelSelect.name = 'channel';
+        channelSelect.required = true;
+        for (const c of channels) channelSelect.append(element('option', c, { value: c }));
+
+        const platformSelect = element('select');
+        platformSelect.name = 'platform';
+        platformSelect.required = true;
+        for (const p of platforms) platformSelect.append(element('option', p, { value: p }));
+
+        const archSelect = element('select');
+        archSelect.name = 'architecture';
+        archSelect.required = true;
+        for (const a of architectures) archSelect.append(element('option', a, { value: a }));
+
+        const minVersionInput = element('input');
+        minVersionInput.name = 'minimum_client_version';
+        minVersionInput.type = 'text';
+        minVersionInput.pattern = '\\d+\\.\\d+\\.\\d+';
+        minVersionInput.placeholder = '1.0.0';
+        minVersionInput.value = '1.0.0';
+
+        const rolloutInput = element('input');
+        rolloutInput.name = 'rollout_percentage';
+        rolloutInput.type = 'number';
+        rolloutInput.min = '0';
+        rolloutInput.max = '100';
+        rolloutInput.value = '100';
+
+        const mandatoryCheck = element('input');
+        mandatoryCheck.name = 'mandatory';
+        mandatoryCheck.type = 'checkbox';
+
+        const notesTextarea = element('textarea');
+        notesTextarea.name = 'release_notes';
+        notesTextarea.rows = 4;
+        notesTextarea.placeholder = 'Release notes (Markdown supported)';
+
+        const fields = [
+            { label: 'Version (MAJOR.MINOR.PATCH)*', control: versionInput },
+            { label: 'Channel*', control: channelSelect },
+            { label: 'Platform*', control: platformSelect },
+            { label: 'Architecture*', control: archSelect },
+            { label: 'Minimum Client Version', control: minVersionInput },
+            { label: 'Rollout Percentage (0-100)', control: rolloutInput },
+            { label: 'Mandatory Update', control: element('label', undefined, mandatoryCheck, ' Yes') },
+            { label: 'Release Notes', control: notesTextarea },
+        ];
+
+        for (const { label, control } of fields) {
+            const wrapper = element('label', label, control);
+            form.append(wrapper);
+        }
+
+        if (release) {
+            versionInput.value = release.version;
+            channelSelect.value = release.channel;
+            platformSelect.value = release.platform;
+            archSelect.value = release.architecture;
+            minVersionInput.value = release.minimum_client_version;
+            rolloutInput.value = release.rollout_percentage;
+            mandatoryCheck.checked = Boolean(release.mandatory);
+            notesTextarea.value = release.release_notes;
+        }
+
+        const submit = element('button', isEdit ? 'Save' : 'Create');
+        submit.className = 'primary';
+        const cancel = button('Cancel', () => dialog.close());
+        const btnWrap = element('div', undefined, submit, cancel);
+        btnWrap.className = 'actions';
+        form.append(btnWrap);
+
+        const close = button('Close', () => dialog.close());
+        close.hidden = true;
+        const dialogEl = element('dialog', undefined, title, form, close);
+        dialogEl.id = 'release-dialog';
+        dialogEl.className = 'panel release-dialog';
+        dialogEl.setAttribute('aria-labelledby', title.id);
+
+        form.addEventListener('submit', async event => {
+            event.preventDefault();
+            const formData = new FormData(form);
+            const data = {};
+            for (const [key, value] of formData) {
+                if (key === 'mandatory') data[key] = value === 'on';
+                else if (key === 'rollout_percentage') data[key] = Number(value);
+                else data[key] = value.trim();
+            }
+            if (isEdit) {
+                await api('admin/releases?id=' + release.id, 'PATCH', data);
+                inform('Release updated.');
+            } else {
+                await api('admin/releases', 'POST', data);
+                inform('Release created.');
+            }
+            await load();
+            dialogEl.close();
+        });
+
+        return dialogEl;
+    }
+
+    await load();
+    const paging = element('div', undefined, previous, more);
+    paging.className = 'actions';
+    return [element('h2', 'Releases'), filterForm, actionsBar, wrap, paging];
+}
+
+const views = { overview, users, settings, api: endpoints, audit, releases };
 async function show(view) {
     const version = ++renderVersion;
     active = view;

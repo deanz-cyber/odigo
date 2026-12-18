@@ -1,6 +1,9 @@
 {
-  "name": "radar-chat",
-  "version": "0.1.0",
+  "name": "odigo-desktop",
+  "productName": "Odigo Desktop",
+  "version": "2.0.1",
+  "description": "Odigo Desktop Application",
+  "author": "Odigo Team",
   "private": true,
   "type": "module",
   "main": "desktop.mjs",
@@ -8,10 +11,84 @@
     "node": ">=22.13.0"
   },
   "scripts": {
-    "start": "electron .",
-    "web": "node server.mjs"
+    "start": "electron desktop.mjs",
+    "web": "node server.mjs",
+    "build": "electron-builder --win --x64",
+    "build:dir": "electron-builder --win --x64 --dir",
+    "dist": "electron-builder --win --x64 --publish=never",
+    "test": "node run-tests.mjs",
+    "test:watch": "node --watch run-tests.mjs",
+    "postinstall": "electron-builder install-app-deps"
+  },
+  "build": {
+    "appId": "place.run.odigo.desktop",
+    "productName": "Odigo Desktop",
+    "copyright": "Copyright © 2026 Odigo",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "desktop.mjs",
+      "update-security.mjs",
+      "version.mjs",
+      "versions.json",
+      "clients.json",
+      "mobile/dist/**/*",
+      "operations/**/*",
+      "assets/**/*",
+      "audio/**/*",
+      "style.css",
+      "steel.css",
+      "odigo-classic.css",
+      "app.js",
+      "radar-*.mjs",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "mobile/dist",
+        "to": "mobile/dist",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "mobile/dist/icon-512.png",
+      "requestedExecutionLevel": "asInvoker"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Odigo Desktop",
+      "uninstallDisplayName": "Odigo Desktop",
+      "license": "build/license.txt",
+      "installerHeaderIcon": "build/icon.ico",
+      "installerIcon": "build/icon.ico",
+      "guid": true,
+      "deleteAppDataOnUninstall": false
+    },
+    "publish": {
+      "provider": "generic",
+      "url": "https://odigo.run.place/updates/desktop/"
+    }
+  },
+  "dependencies": {
+    "electron-updater": "6.3.9"
   },
   "devDependencies": {
-    "electron": "45.7.0"
+    "electron": "45.7.0",
+    "electron-builder": "25.1.8"
   }
 }

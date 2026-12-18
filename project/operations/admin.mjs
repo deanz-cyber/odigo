@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { openReleases } from './releases.mjs';
 
 const definitions = JSON.parse(readFileSync(new URL('./settings.json', import.meta.url), 'utf8'));
 export const defaults = Object.fromEntries(Object.entries(definitions).map(([key, setting]) => [key, setting.value]));
@@ -23,6 +24,61 @@ export const operationsSchema = `
         action TEXT NOT NULL,
         target TEXT,
         details TEXT NOT NULL CHECK (json_valid(details))
+    ) STRICT;
+`;
+
+export const releasesSchema = `
+    CREATE TABLE IF NOT EXISTS odigo_releases (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        version TEXT NOT NULL,
+        channel TEXT NOT NULL CHECK (channel IN ('stable','beta','dev')),
+        platform TEXT NOT NULL CHECK (platform IN ('desktop','android','web','server','api')),
+        architecture TEXT NOT NULL CHECK (architecture IN ('x64','arm64','universal','all')),
+        status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','published','withdrawn','deprecated')),
+        release_notes TEXT NOT NULL DEFAULT '',
+        minimum_client_version TEXT NOT NULL DEFAULT '1.0.0',
+        mandatory INTEGER NOT NULL DEFAULT 0 CHECK (mandatory IN (0,1)),
+        rollout_percentage INTEGER NOT NULL DEFAULT 100 CHECK (rollout_percentage BETWEEN 0 AND 100),
+        created_at INTEGER NOT NULL,
+        published_at INTEGER,
+        created_by TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+        UNIQUE (version, channel, platform, architecture)
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS releases_channel_platform ON odigo_releases(channel, platform, architecture);
+    CREATE INDEX IF NOT EXISTS releases_status ON odigo_releases(status);
+    CREATE TABLE IF NOT EXISTS odigo_release_packages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        release_id INTEGER NOT NULL REFERENCES odigo_releases(id) ON DELETE CASCADE,
+        filename TEXT NOT NULL,
+        url TEXT NOT NULL,
+        size INTEGER NOT NULL,
+        sha512 TEXT NOT NULL,
+        signature TEXT,
+        signature_algorithm TEXT DEFAULT 'RSA-SHA256',
+        architecture TEXT NOT NULL CHECK (architecture IN ('x64','arm64','universal','all')),
+        created_at INTEGER NOT NULL,
+        UNIQUE (release_id, filename)
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS release_packages_release ON odigo_release_packages(release_id);
+    CREATE TABLE IF NOT EXISTS odigo_release_rollout (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        release_id INTEGER NOT NULL REFERENCES odigo_releases(id) ON DELETE CASCADE,
+        account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+        assigned_at INTEGER NOT NULL,
+        installed_at INTEGER,
+        status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','installed','failed','skipped')),
+        UNIQUE (release_id, account_id)
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS release_rollout_release ON odigo_release_rollout(release_id);
+    CREATE INDEX IF NOT EXISTS release_rollout_account ON odigo_release_rollout(account_id);
+    CREATE TABLE IF NOT EXISTS odigo_update_keys (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        key_id TEXT NOT NULL UNIQUE,
+        public_key TEXT NOT NULL,
+        algorithm TEXT NOT NULL DEFAULT 'RSA-SHA256',
+        active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0,1)),
+        created_at INTEGER NOT NULL,
+        revoked_at INTEGER
     ) STRICT;
 `;
 
@@ -52,6 +108,20 @@ export const endpointPolicies = {
     'GET /api/admin/settings': [],
     'PUT /api/admin/settings': [],
     'GET /api/admin/audit': [],
+    'GET /api/admin/releases': [],
+    'GET /api/admin/releases/:id': [],
+    'POST /api/admin/releases': [],
+    'PATCH /api/admin/releases/:id': [],
+    'POST /api/admin/releases/:id/publish': [],
+    'POST /api/admin/releases/:id/withdraw': [],
+    'POST /api/admin/releases/:id/deprecate': [],
+    'DELETE /api/admin/releases/:id': [],
+    'POST /api/admin/releases/:id/packages': [],
+    'DELETE /api/admin/releases/packages/:id': [],
+    'GET /api/admin/releases/:id/rollout': [],
+    'GET /api/admin/update-keys': [],
+    'POST /api/admin/update-keys': [],
+    'POST /api/admin/update-keys/:id/revoke': [],
 };
 const memberSelect = `
     SELECT a.id, a.email, p.name, a.created_at AS createdAt,
@@ -96,9 +166,12 @@ export function openOperations(db, transaction, bumpPresence) {
         return cached;
     }
 
+    const releases = openReleases(db, transaction, { settings, role, record });
+
     return {
         settings,
         role,
+        releases,
         bootstrap(email) {
             return transaction(() => {
                 if (db.prepare("SELECT 1 FROM odigo_admin_roles WHERE role='admin'").get()) return null;
@@ -210,7 +283,12 @@ export async function serveAdmin({ request, response, url, operations, actor, se
     if (!role || role === 'member') return send(response, 403, { error: 'Administrator access required.' });
     const key = request.method + ' ' + url.pathname;
     const adminOnly = new Set(['GET /api/admin/settings', 'PUT /api/admin/settings', 'GET /api/admin/audit',
-        'POST /api/admin/impersonate']);
+        'POST /api/admin/impersonate', 'GET /api/admin/releases', 'POST /api/admin/releases',
+        'PATCH /api/admin/releases', 'POST /api/admin/releases/publish', 'POST /api/admin/releases/withdraw',
+        'POST /api/admin/releases/deprecate', 'DELETE /api/admin/releases',
+        'POST /api/admin/releases/packages', 'DELETE /api/admin/releases/packages',
+        'GET /api/admin/releases/rollout', 'GET /api/admin/update-keys',
+        'POST /api/admin/update-keys', 'POST /api/admin/update-keys/revoke']);
     if (adminOnly.has(key) && role !== 'admin') return send(response, 403, { error: 'Administrator access required.' });
     let result;
     switch (key) {
@@ -244,9 +322,90 @@ export async function serveAdmin({ request, response, url, operations, actor, se
             if (!Number.isSafeInteger(before) || before < 1) return send(response, 400, { error: 'Invalid cursor.' });
             return send(response, 200, operations.audit(before));
         }
+        case 'GET /api/admin/releases': {
+            const { channel, platform, architecture, status, limit = pageSize, before } = Object.fromEntries(url.searchParams);
+            result = operations.releases.list(actor, { channel, platform, architecture, status, limit: Number(limit), before: before ? Number(before) : undefined });
+            break;
+        }
+        case 'GET /api/admin/releases/id': {
+            const id = url.searchParams.get('id');
+            if (!id) return send(response, 400, { error: 'Missing release ID' });
+            result = operations.releases.get(actor, Number(id));
+            break;
+        }
+        case 'POST /api/admin/releases': {
+            const body = await jsonBody(request);
+            result = operations.releases.create(actor, body);
+            break;
+        }
+        case 'PATCH /api/admin/releases': {
+            const body = await jsonBody(request);
+            const id = url.searchParams.get('id');
+            if (!id) return send(response, 400, { error: 'Missing release ID' });
+            result = operations.releases.update(actor, Number(id), body);
+            break;
+        }
+        case 'POST /api/admin/releases/publish': {
+            const id = url.searchParams.get('id');
+            if (!id) return send(response, 400, { error: 'Missing release ID' });
+            result = operations.releases.publish(actor, Number(id));
+            break;
+        }
+        case 'POST /api/admin/releases/withdraw': {
+            const id = url.searchParams.get('id');
+            if (!id) return send(response, 400, { error: 'Missing release ID' });
+            result = operations.releases.withdraw(actor, Number(id));
+            break;
+        }
+        case 'POST /api/admin/releases/deprecate': {
+            const id = url.searchParams.get('id');
+            if (!id) return send(response, 400, { error: 'Missing release ID' });
+            result = operations.releases.deprecate(actor, Number(id));
+            break;
+        }
+        case 'DELETE /api/admin/releases': {
+            const id = url.searchParams.get('id');
+            if (!id) return send(response, 400, { error: 'Missing release ID' });
+            result = operations.releases.delete(actor, Number(id));
+            break;
+        }
+        case 'POST /api/admin/releases/packages': {
+            const body = await jsonBody(request);
+            const release_id = url.searchParams.get('release_id');
+            if (!release_id) return send(response, 400, { error: 'Missing release_id' });
+            result = operations.releasePackages.add(actor, Number(release_id), body);
+            break;
+        }
+        case 'DELETE /api/admin/releases/packages': {
+            const id = url.searchParams.get('id');
+            if (!id) return send(response, 400, { error: 'Missing package ID' });
+            result = operations.releasePackages.delete(actor, Number(id));
+            break;
+        }
+        case 'GET /api/admin/releases/rollout': {
+            const release_id = url.searchParams.get('release_id');
+            if (!release_id) return send(response, 400, { error: 'Missing release_id' });
+            result = operations.releaseRollout.stats(actor, Number(release_id));
+            break;
+        }
+        case 'GET /api/admin/update-keys': {
+            result = operations.updateKeys.list(actor);
+            break;
+        }
+        case 'POST /api/admin/update-keys': {
+            const body = await jsonBody(request);
+            result = operations.updateKeys.add(actor, body);
+            break;
+        }
+        case 'POST /api/admin/update-keys/revoke': {
+            const key_id = url.searchParams.get('key_id');
+            if (!key_id) return send(response, 400, { error: 'Missing key_id' });
+            result = operations.updateKeys.revoke(actor, key_id);
+            break;
+        }
         default: return send(response, 404, { error: 'Unknown admin route.' });
     }
     const errors = { 400: 'Invalid request or setting value.', 403: 'Insufficient permissions.',
-        404: 'User not found.', 409: 'Conflict. Refresh the panel and check the current state.' };
+        404: 'Not found.', 409: 'Conflict. Refresh the panel and check the current state.' };
     return send(response, result.status, result.data ?? { error: errors[result.status] });
 }

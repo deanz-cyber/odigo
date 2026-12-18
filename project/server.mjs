@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
 import http from 'node:http';
 import https from 'node:https';
 import { randomUUID } from 'node:crypto';
@@ -210,6 +213,33 @@ async function handleRequest(request, response, publicOrigin) {
         if (request.method === 'GET' && url.pathname === '/api/backend-status') {
             response.setHeader('Cache-Control', 'no-store');
             return send(response, 200, { database: 'sqlite', connected: store().health() });
+        }
+        if (request.method === 'GET' && url.pathname === '/api/update-check') {
+            const channel = url.searchParams.get('channel') ?? 'stable';
+            const platform = url.searchParams.get('platform') ?? 'desktop';
+            const architecture = url.searchParams.get('architecture') ?? 'x64';
+            const currentVersion = url.searchParams.get('version');
+            const accountId = url.searchParams.get('account_id');
+            if (!currentVersion || !/^\d+\.\d+\.\d+$/.test(currentVersion)) {
+                return send(response, 400, { error: 'Invalid or missing version parameter' });
+            }
+            if (!['stable', 'beta', 'dev'].includes(channel)) {
+                return send(response, 400, { error: 'Invalid channel' });
+            }
+            if (!['desktop', 'android', 'web', 'server', 'api'].includes(platform)) {
+                return send(response, 400, { error: 'Invalid platform' });
+            }
+            if (!['x64', 'arm64', 'universal', 'all'].includes(architecture)) {
+                return send(response, 400, { error: 'Invalid architecture' });
+            }
+            const update = store().checkUpdate(channel, platform, architecture, currentVersion, accountId ?? null);
+            response.setHeader('Cache-Control', 'no-store');
+            return send(response, 200, update);
+        }
+        if (request.method === 'GET' && url.pathname === '/api/version') {
+            const root = dirname(fileURLToPath(import.meta.url));
+            const versions = JSON.parse(readFileSync(join(root, 'versions.json'), 'utf8'));
+            return send(response, 200, versions);
         }
         if (['GET', 'HEAD'].includes(request.method) && entry && Object.hasOwn(staticFiles, url.pathname)) {
             const [file, type] = entry;

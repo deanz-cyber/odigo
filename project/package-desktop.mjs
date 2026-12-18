@@ -5,7 +5,8 @@ import { fileURLToPath } from 'node:url';
 
 if (process.platform !== 'win32') throw new Error('Run the Windows build on Windows.');
 const root = dirname(fileURLToPath(import.meta.url));
-const runtime = dirname(createRequire(import.meta.url)('electron'));
+const electronExe = createRequire(import.meta.url)('electron');
+const runtime = dirname(electronExe);
 const release = join(root, 'release');
 await mkdir(release, { recursive: true });
 const folder = await mkdtemp(join(release, 'Odigo-Desktop-'));

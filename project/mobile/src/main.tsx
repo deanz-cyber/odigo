@@ -178,6 +178,7 @@ function App({ account, updateAccount, signOut, restoreSession }: { account: Acc
     const [page, setPage] = useState(0);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
+    const [versionInfo, setVersionInfo] = useState<Record<string, { version: string; channel: string; build: number }> | null>(null);
     const requestCount = useRef(0);
     const firstNotification = useRef<number | null>(null);
     const people = snapshot.people.filter(person => person.id !== account.id && !person.demo);
@@ -207,6 +208,9 @@ function App({ account, updateAccount, signOut, restoreSession }: { account: Acc
         localStorage.setItem('odigo-mobile-theme', theme);
         return () => { delete document.documentElement.dataset.odigoTheme; };
     }, [theme]);
+    useEffect(() => {
+        request('version').then(setVersionInfo).catch(() => {});
+    }, []);
     const editingGroup = contactGroups.find(group => group.id === editingGroupId);
     function editGroup(group?: ContactGroup) {
         setEditingGroupId(group?.id); setGroupName(group?.name ?? ''); setConfirmGroupDelete(false); open('contact-group');
@@ -543,6 +547,15 @@ function App({ account, updateAccount, signOut, restoreSession }: { account: Acc
                     setShowDemo(event.target.checked); setResults(null); setPage(0);
                     localStorage.setItem('odigo-mobile-demo', event.target.checked ? 'on' : 'off');
                 }} /> Include labeled demo profiles in Discover</label>
+                <fieldset className="version-info">
+                    <legend>About</legend>
+                    {versionInfo && Object.entries(versionInfo).map(([component, info]) => (
+                        <div key={component} className="version-row">
+                            <span className="version-label">{component.charAt(0).toUpperCase() + component.slice(1)}</span>
+                            <span className="version-value">v{info.version} ({info.channel}) build {info.build}</span>
+                        </div>
+                    ))}
+                </fieldset>
                 {error && <p role="alert">{error}</p>}
                 <button className="metal-button wide" disabled={busy} onClick={async () => {
                     setBusy(true);

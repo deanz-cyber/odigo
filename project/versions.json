@@ -1,0 +1,37 @@
+{
+  "desktop": {
+    "version": "2.0.1",
+    "channel": "stable",
+    "build": 2,
+    "buildDate": "2026-12-18T11:25:31.212Z",
+    "minimumClientVersion": "1.0.0"
+  },
+  "android": {
+    "version": "2.0.1",
+    "channel": "stable",
+    "build": 2,
+    "buildDate": "2026-12-18T11:25:31.212Z",
+    "minimumClientVersion": "1.0.0"
+  },
+  "web": {
+    "version": "2.0.1",
+    "channel": "stable",
+    "build": 2,
+    "buildDate": "2026-12-18T11:25:31.212Z",
+    "minimumClientVersion": "1.0.0"
+  },
+  "server": {
+    "version": "2.0.1",
+    "channel": "stable",
+    "build": 2,
+    "buildDate": "2026-12-18T11:25:31.212Z",
+    "minimumClientVersion": "1.0.0"
+  },
+  "api": {
+    "version": "2.0.1",
+    "channel": "stable",
+    "build": 2,
+    "buildDate": "2026-12-18T11:25:31.212Z",
+    "minimumClientVersion": "1.0.0"
+  }
+}
