@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { notifyAndroidRelease } from './firebase-push.mjs';
 import { openReleases } from './releases.mjs';
 
 const definitions = {
@@ -357,6 +358,10 @@ export async function serveAdmin({ request, response, url, operations, actor, se
             const id = url.searchParams.get('id');
             if (!id) return send(response, 400, { error: 'Missing release ID' });
             result = operations.releases.publish(actor, Number(id));
+            if (result.status === 200) {
+                try { result.data.push = await notifyAndroidRelease(result.data); }
+                catch (error) { console.warn('Odigo push failed:', error.message); result.data.push = { status: 'failed' }; }
+            }
             break;
         }
         case 'POST /api/admin/releases/withdraw': {
