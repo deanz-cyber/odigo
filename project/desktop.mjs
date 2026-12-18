@@ -1,7 +1,28 @@
 import { app, BrowserWindow, dialog, session, shell } from 'electron';
-import { readFileSync } from 'node:fs';
+import { readFileSync, appendFileSync, mkdirSync, statSync, renameSync } from 'node:fs';
+import { join } from 'node:path';
+import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
+const logDir = join(process.env.LOCALAPPDATA || homedir(), 'Odigo Desktop', 'logs');
+const logFile = join(logDir, 'startup.log');
+function log(message, error) {
+    const detail = error ? ' ' + String(error.stack || error.message || error).replace(/https?:\/\/[^\s]+/g, '[URL]') : '';
+    try {
+        mkdirSync(logDir, { recursive: true });
+        try { if (statSync(logFile).size > 1024 * 1024) renameSync(logFile, logFile + '.old'); } catch {}
+        appendFileSync(logFile, new Date().toISOString() + ' ' + message + detail + '\n');
+    } catch {}
+}
+log('Main module entered; Electron ' + process.versions.electron + '; packaged=' + app.isPackaged);
+process.on('uncaughtException', error => {
+    log('Uncaught exception', error);
+    dialog.showErrorBox('Odigo Desktop startup error', 'See startup.log in ' + logDir);
+    app.exit(1);
+});
+process.on('unhandledRejection', error => log('Unhandled rejection', error));
+app.on('child-process-gone', (_event, details) => log('Child process gone: ' + details.type + ' ' + details.reason + ' ' + details.exitCode));
+app.on('ready', () => log('Electron ready'));
 const config = JSON.parse(readFileSync(new URL('./clients.json', import.meta.url), 'utf8'));
 const origin = new URL(process.env.ODIGO_SERVER_ORIGIN ?? config.origin);
 if (origin.protocol !== 'https:' || origin.href !== origin.origin + '/') {
@@ -11,6 +32,7 @@ const entry = new URL('/web/?desktop=1', origin);
 app.setName('Odigo Desktop');
 
 async function openClient() {
+    log('Creating BrowserWindow');
     const window = new BrowserWindow({
         title: app.name, width: 712, height: 548, minWidth: 712, minHeight: 548, useContentSize: true,
         ...(process.platform === 'win32' ? { titleBarStyle: 'hidden',
@@ -19,8 +41,14 @@ async function openClient() {
         icon: fileURLToPath(new URL('./mobile/dist/icon-512.png', import.meta.url)),
         webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, webviewTag: false },
     });
+    log('BrowserWindow created');
     window.removeMenu();
     const client = window.webContents;
+    client.on('did-finish-load', () => log('Web client loaded'));
+    client.on('did-fail-load', (_event, code, description, _url, mainFrame) => { if (mainFrame) log('Main frame load failed: ' + code + ' ' + description); });
+    client.on('render-process-gone', (_event, details) => log('Renderer gone: ' + details.reason + ' ' + details.exitCode));
+    window.on('unresponsive', () => log('Window unresponsive'));
+    window.on('closed', () => log('Window closed'));
     const restrict = (event, destination) => {
         if (destination !== entry.href) event.preventDefault();
     };
@@ -35,9 +63,12 @@ async function openClient() {
     });
     while (!window.isDestroyed()) {
         try {
+            log('Loading web client');
             await window.loadURL(entry.href);
+            log('loadURL completed');
             return;
-        } catch {
+        } catch (error) {
+            log('loadURL rejected', error);
             if (window.isDestroyed()) return;
             const answer = await dialog.showMessageBox(window, {
                 type: 'error', message: 'Could not open Odigo.', detail: entry.href,
@@ -52,7 +83,9 @@ async function openClient() {
 }
 
 app.on('window-all-closed', () => app.quit());
+log('Waiting for Electron ready');
 await app.whenReady();
+log('whenReady resolved');
 session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
 session.defaultSession.setPermissionCheckHandler(() => false);
 await openClient();
