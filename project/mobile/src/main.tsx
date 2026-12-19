@@ -204,6 +204,7 @@ function App({ account, updateAccount, signOut, restoreSession }: { account: Acc
         finally { clearTimeout(timeout); }
     }
     const requestCount = useRef(0);
+    const [radarScanning, setRadarScanning] = useState(false);
     const firstNotification = useRef<number | null>(null);
     const people = snapshot.people.filter(person => person.id !== account.id && !person.demo);
     const unreadCount = snapshot.unread.reduce((sum, item) => sum + item.count, 0);
@@ -266,6 +267,7 @@ function App({ account, updateAccount, signOut, restoreSession }: { account: Acc
     function switchView(next: View) {
         if (view !== next) {
             requestCount.current++;
+            setRadarScanning(false);
             sounds.stop('GoRadar');
             sounds.stop('GoEnd');
             setView(next); setResults(null); setPage(0); setBusy(false); setError('');
@@ -273,6 +275,7 @@ function App({ account, updateAccount, signOut, restoreSession }: { account: Acc
     }
     async function scan(selection = criteria, searchTopics = selectedTopics) {
         const sequence = ++requestCount.current;
+        setRadarScanning(true);
         setBusy(true); setError(''); setResults(null);
         sounds.stop('GoEnd');
         void sounds.play('GoRadar');
@@ -287,7 +290,7 @@ function App({ account, updateAccount, signOut, restoreSession }: { account: Acc
         } catch (err) {
             if (sequence === requestCount.current) setError(errorText(err));
         } finally {
-            if (sequence === requestCount.current) { sounds.stop('GoRadar'); setBusy(false); }
+            if (sequence === requestCount.current) { sounds.stop('GoRadar'); setRadarScanning(false); setBusy(false); }
         }
     }
     async function changePresence(item: PresenceItem, value: string) {
@@ -523,7 +526,7 @@ function App({ account, updateAccount, signOut, restoreSession }: { account: Acc
                 {desktop ? <div className="desk-heading"><em>Ø</em> Radar <small>Discover people around you</small></div> : <>
                 <h1>Discover</h1>
                 <p className="subtitle">{topicsSummary}</p></>}
-                <RadarFace compact={desktop} people={dots} scanning={busy} select={person => open('conversation', person)} />
+                <RadarFace compact={desktop} people={dots} scanning={location.pathname === '/web/' ? radarScanning : busy} select={person => open('conversation', person)} />
                 <div className="go-line">
                     {(desktop || maxPages > 1) && <button className="metal-button" aria-label="Previous results" disabled={activePage === 0}
                         onClick={() => setPage(activePage - 1)}>‹</button>}

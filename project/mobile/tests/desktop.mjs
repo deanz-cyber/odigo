@@ -59,7 +59,7 @@ try {
     }
     await page.locator('.go').click();
     await page.locator('.radar-person').first().waitFor();
-    await page.getByLabel('Availability',{exact:true}).selectOption('Dostupan');
+    assert.equal(await page.getByLabel('Availability',{exact:true}).count(), 0);
     await page.locator('.radar-person').first().waitFor();
     await page.getByLabel('Desktop theme').selectOption('green');
     await page.getByLabel('Sound effects').click();
