@@ -191,10 +191,10 @@ async function handleRequest(request, response, publicOrigin) {
             response.writeHead(308, { Location: url.pathname + '/' + url.search });
             return response.end();
         }
-        if (url.pathname.startsWith('/api/') || ['/admin/', '/web/', '/mobile/'].includes(url.pathname)) {
+        if (url.pathname.startsWith('/api/') || ['/admin/', '/web/', '/mobile/', '/classic/'].includes(url.pathname)) {
             response.setHeader('X-Robots-Tag', 'noindex, nofollow');
         }
-        if (['GET', 'HEAD'].includes(request.method) && (publicOrigin || Object.hasOwn(pages, url.pathname) || Object.hasOwn(pages, url.pathname + '/'))) {
+        if (['GET', 'HEAD'].includes(request.method)) {
             const canonicalOrigin = publicOrigin?.origin ?? origin;
             const pathname = url.pathname;
             if (Object.hasOwn(pages, pathname + '/')) {
@@ -202,7 +202,8 @@ async function handleRequest(request, response, publicOrigin) {
                 return response.end();
             }
             let body, type = 'text/html; charset=utf-8';
-            if (pathname === '/') body = renderLanding(await readFile(new URL('operations/landing.html', import.meta.url), 'utf8'), settings(), canonicalOrigin);
+            if (pathname === '/android/') body = renderLanding(await readFile(new URL('operations/android-download.html', import.meta.url), 'utf8'), settings(), canonicalOrigin, pathname);
+            else if (pathname === '/') body = renderLanding(await readFile(new URL('operations/landing.html', import.meta.url), 'utf8'), settings(), canonicalOrigin);
             else if (Object.hasOwn(pages, pathname)) body = renderPage(settings(), canonicalOrigin, pathname);
             else if (pathname === '/sitemap.xml') { body = sitemap(settings(), canonicalOrigin); type = 'application/xml; charset=utf-8'; }
             else if (pathname === '/robots.txt') { body = robots(canonicalOrigin); type = 'text/plain; charset=utf-8'; }

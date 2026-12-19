@@ -40,3 +40,28 @@ test('public pages retain complete navigation and accessible page titles',()=>{
   assert.ok(header.includes('href="'+path+'" aria-current="page"'));
  }
 });
+test('Search Console verification is optional, validated and homepage-only',()=>{
+ const verified={...config,googleSiteVerification:'Example_abc-123'};
+ assert.match(seoHead(verified,origin),/name="google-site-verification" content="Example_abc-123"/);
+ assert.doesNotMatch(seoHead(config,origin),/google-site-verification/);
+ assert.doesNotMatch(seoHead({...verified,googleSiteVerification:'"><script>'},origin),/google-site-verification/);
+ assert.doesNotMatch(seoHead(verified,origin,'/faq/'),/google-site-verification/);
+});
+test('FAQ schema follows visible answers and breadcrumbs use canonical URLs',()=>{
+ const html=renderPage(config,origin,'/faq/');
+ const graph=JSON.parse(html.match(/application\/ld\+json">([^]*?)<\/script>/)[1])['@graph'];
+ const faq=graph.find(item=>item['@type']==='FAQPage');
+ assert.equal(faq.mainEntity.length,(html.match(/<summary>/g)||[]).length);
+ for (const q of faq.mainEntity) {
+  assert.ok(html.includes('<summary>'+q.name+'</summary>'));
+  assert.ok(html.includes('<p>'+q.acceptedAnswer.text+'</p>'));
+ }
+ assert.equal(graph.find(item=>item['@type']==='BreadcrumbList').itemListElement[1].item,origin+'/faq/');
+});
+test('both sitemaps list only approved public pages, never admin or app routes',()=>{
+ const expected=['/','/android/','/download/','/faq/','/features/'].map(path=>origin+path);
+ for (const xml of [sitemap(config,origin),readFileSync(new URL('./sitemap.xml',import.meta.url),'utf8')]) {
+  assert.doesNotMatch(xml,/admin/i);
+  assert.deepEqual([...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map(m=>m[1]).sort(),expected);
+ }
+});
