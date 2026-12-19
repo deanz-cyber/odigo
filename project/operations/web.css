@@ -43,23 +43,12 @@
     .page .radar-face { width: min(92%, clamp(280px, calc(100dvh - 310px), 385px)); }
 }
 
-/* Web and Electron only. Pause each clock at its current angle so GO
-   never reinterprets elapsed idle time at the faster sweep speed. */
-@keyframes radar-idle {
-    from { transform: rotate(0turn); }
-    to { transform: rotate(1turn); }
-}
-@keyframes radar-sweep {
-    from { rotate: 0turn; }
-    to { rotate: 1turn; }
-}
 html .page .radar-face > .beam {
     transform-origin: center;
     background: conic-gradient(from -45deg, transparent, #34ffd339 27deg,
         #50ffd9be 43deg, #bafff5 45deg, transparent 45.5deg);
     transition: opacity 120ms linear;
-    /* One full revolution during the minimum 1350ms scan. */
-    animation: radar-idle 12s linear infinite paused, radar-sweep 1350ms linear infinite paused;
+    animation: none;
 }
 html .page .radar-face > .beam::after {
     content: "";
@@ -70,13 +59,4 @@ html .page .radar-face > .beam::after {
     height: 50%;
     background: #cafffa;
     box-shadow: 0 0 6px #5bffda;
-}
-html.desktop .page .radar-face:not(.scanning) > .beam {
-    animation-play-state: running, paused;
-}
-html .page .radar-face.scanning > .beam {
-    animation-play-state: paused, running;
-}
-@media (prefers-reduced-motion: reduce) {
-    html .page .radar-face > .beam { animation: none; transition: none; }
 }

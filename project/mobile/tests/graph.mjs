@@ -35,31 +35,31 @@ try {
         assert.equal(await page.locator('.radar-person[aria-label="Ivan"],.radar-person[aria-label="Ana"]').count(), 0);
         if (path.startsWith('/web/')) {
             const beam = page.locator('.radar-face > .beam');
-            const idle = tab === 'Graph' ? 'running, paused' : 'paused, paused';
-            const state = () => beam.evaluate(el => getComputedStyle(el).animationPlayState);
-            assert.equal(await state(), idle);
-            await beam.evaluate(el => { el.initialAnimations = el.getAnimations().filter(a => a.animationName); });
-            await button('GO').click();
-            await page.locator('.radar-face.scanning').waitFor();
-            assert.equal(await state(), 'paused, running');
-            const angles = await beam.evaluate(async el => {
-                const angles = [];
-                for (let i = 0; i < 5; i++) {
-                    await new Promise(resolve => setTimeout(resolve, 80));
-                    angles.push(parseFloat(getComputedStyle(el).rotate));
+            for (const reducedMotion of ['no-preference', 'reduce']) {
+                await page.emulateMedia({ reducedMotion });
+                await button('GO').click();
+                await page.locator('.radar-face.scanning').waitFor();
+                const angles = await beam.evaluate(async el => {
+                    const samples = [];
+                    for (let i = 0; i < 10; i++) {
+                        await new Promise(resolve => setTimeout(resolve, 95));
+                        const style = getComputedStyle(el);
+                        if (Number(style.opacity) < 0.1) throw Error('Invisible radar beam');
+                        const m = new DOMMatrix(style.transform);
+                        samples.push(Math.atan2(m.b, m.a) * 180 / Math.PI);
+                    }
+                    return samples;
+                });
+                let travel = 0;
+                for (let i = 1; i < angles.length; i++) {
+                    const step = (angles[i] - angles[i - 1] + 360) % 360;
+                    assert.ok(step > 0 && step < 90, 'Clockwise sweep: ' + angles);
+                    travel += step;
                 }
-                return angles;
-            });
-            for (let i = 1; i < angles.length; i++) {
-                const step = (angles[i] - angles[i - 1] + 360) % 360;
-                assert.ok(step > 0 && step < 90, 'Smooth clockwise sweep: ' + angles);
+                assert.ok(travel > 180, 'Expected more than half a turn');
+                await page.locator('.radar-face:not(.scanning)').waitFor();
+                console.log('PASS beam', path, reducedMotion, Math.round(travel), 'degrees');
             }
-            await page.locator('.radar-face:not(.scanning)').waitFor();
-            assert.equal(await state(), idle);
-            assert.ok(await beam.evaluate(el => el.initialAnimations.length === 2 &&
-                el.initialAnimations.every(a => el.getAnimations().includes(a))));
-            await page.emulateMedia({ reducedMotion: 'reduce' });
-            assert.equal(await beam.evaluate(el => getComputedStyle(el).animationName), 'none');
         }
         await page.close();
         console.log('PASS', tab);
