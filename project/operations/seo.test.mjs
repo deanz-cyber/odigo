@@ -58,3 +58,10 @@ test('FAQ schema follows visible answers and breadcrumbs use canonical URLs',()=
  }
  assert.equal(graph.find(item=>item['@type']==='BreadcrumbList').itemListElement[1].item,origin+'/faq/');
 });
+test('both sitemaps list only approved public pages, never admin or app routes',()=>{
+ const expected=['/','/android/','/download/','/faq/','/features/'].map(path=>origin+path);
+ for (const xml of [sitemap(config,origin),readFileSync(new URL('./sitemap.xml',import.meta.url),'utf8')]) {
+  assert.doesNotMatch(xml,/admin/i);
+  assert.deepEqual([...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map(m=>m[1]).sort(),expected);
+ }
+});

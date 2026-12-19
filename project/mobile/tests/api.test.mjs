@@ -221,3 +221,15 @@ test('Public sitemap, robots, canonical metadata and private routes', async () =
         assert.match((await fetch(base+path)).headers.get('x-robots-tag')||'',/noindex/);
     }
 });
+
+test('admin settings require an administrator and are never indexed', async () => {
+    const url = server.base + '/api/admin/settings';
+    const anonymous = await fetch(url);
+    assert.equal(anonymous.status, 401);
+    const member = await fetch(url, {headers:{Authorization:'Bearer '+alice.token}});
+    assert.equal(member.status, 403);
+    for (const response of [anonymous, member]) {
+        assert.match(response.headers.get('x-robots-tag'), /noindex/);
+        assert.deepEqual(Object.keys(await response.json()), ['error']);
+    }
+});
