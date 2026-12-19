@@ -36,6 +36,9 @@ jobs:
       - name: Compact desktop regression tests
         working-directory: project/mobile
         run: node tests/desktop.mjs
+      - name: Public pages, navigation and FAQ search
+        working-directory: project/mobile
+        run: node tests/public-pages.mjs
       - uses: actions/upload-artifact@v7
         with:
           name: mobile-web

@@ -30,3 +30,13 @@ test('sitemap and indexing switch',()=>{
 test('public pages have distinct canonical URLs',()=>{
  for(const path of Object.keys(pages)) assert.ok(renderPage(config,origin,path).includes('href="'+origin+path+'"'));
 });
+test('public pages retain complete navigation and accessible page titles',()=>{
+ for(const path of Object.keys(pages)) {
+  const html=renderPage(config,origin,path);
+  assert.equal((html.match(/<h1>/g)||[]).length,1);
+  assert.match(html,/<footer/);
+  const header=html.split('</header>')[0];
+  for(const url of Object.keys(pages)) assert.ok(header.includes('href="'+url+'"'));
+  assert.ok(header.includes('href="'+path+'" aria-current="page"'));
+ }
+});

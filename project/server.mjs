@@ -194,8 +194,8 @@ async function handleRequest(request, response, publicOrigin) {
         if (url.pathname.startsWith('/api/') || ['/admin/', '/web/', '/mobile/'].includes(url.pathname)) {
             response.setHeader('X-Robots-Tag', 'noindex, nofollow');
         }
-        if (['GET', 'HEAD'].includes(request.method) && publicOrigin) {
-            const canonicalOrigin = publicOrigin.origin;
+        if (['GET', 'HEAD'].includes(request.method) && (publicOrigin || Object.hasOwn(pages, url.pathname) || Object.hasOwn(pages, url.pathname + '/'))) {
+            const canonicalOrigin = publicOrigin?.origin ?? origin;
             const pathname = url.pathname;
             if (Object.hasOwn(pages, pathname + '/')) {
                 response.writeHead(308, { Location: pathname + '/' + url.search });
