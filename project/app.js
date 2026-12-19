@@ -663,7 +663,7 @@ function criteriaSelect(key, labelText, initialLabel, options) {
 }
 
 for (const [key, [label, any, options]] of Object.entries(filters)) {
-    byId('radar-criteria').append(criteriaSelect(key, label, any, options));
+    if (key !== 'status') byId('radar-criteria').append(criteriaSelect(key, label, any, options));
     if (key === 'site' || key === 'mood') continue;
     const profileField = criteriaSelect(key, label, 'Nije navedeno', options);
     if (key === 'status') profileField.querySelector('select').value = 'Dostupan';
@@ -1051,8 +1051,10 @@ async function refreshChat() {
                 me.avatar_id = own.avatar_id;
                 renderOwnAvatar();
             }
-            let radarChanged = false;
-            radarResults = radarResults.map(person => {
+            const activeIds = new Set(people.map(person => person.id));
+            const remaining = radarResults.filter(person => activeIds.has(person.id));
+            let radarChanged = remaining.length !== radarResults.length;
+            radarResults = remaining.map(person => {
                 const updated = knownPeople.get(person.id);
                 if (!updated || (updated.gender === person.gender && updated.avatar_id === person.avatar_id &&
                     updated.status === person.status)) {
@@ -1062,6 +1064,7 @@ async function refreshChat() {
                 return { ...person, gender: updated.gender, avatar_id: updated.avatar_id, status: updated.status };
             });
             if (radarChanged) {
+                radarPage = Math.min(radarPage, Math.max(0, Math.ceil(radarResults.length / getRadarPageSize()) - 1));
                 renderRadar();
             }
             renderPeople();

@@ -29,13 +29,14 @@ const themes: Option[] = [
     ['steel', 'Metallic Blue'], ['retro', 'Retro Blue'], ['green', 'Green'], ['compact', 'Compact'],
 ];
 const mobileFilters = Object.entries(filterLabels).filter(([key]) => key !== 'site');
+const searchFilters = mobileFilters.filter(([key]) => key !== 'status');
 const channelIcons: Record<string, string> = { Muzika: '♫', Internet: '⌨', Igre: '♟', 'Druženje': '♧' };
 const empty: Snapshot = { people: [], messages: [], unread: [], archived: [], historyBefore: null };
 
 function discoveryPreferences(owner: string): { criteria: Criteria; topics: string[] } {
     try {
         const saved = JSON.parse(localStorage.getItem('odigo-discovery:' + owner) ?? 'null');
-        const criteria = Object.fromEntries(mobileFilters.flatMap(([key]) => {
+        const criteria = Object.fromEntries(searchFilters.flatMap(([key]) => {
             const value = saved?.criteria?.[key];
             return filterOptions(key as keyof typeof filterLabels).some(([option]) => option === value) ? [[key, value]] : [];
         }));
@@ -250,7 +251,7 @@ function App({ account, updateAccount, signOut, restoreSession }: { account: Acc
         finally { setBusy(false); }
     }
     const presenceValue = (item: PresenceItem) => String(account[item.key] || item.options[0][0]);
-    const avatarPerson = (person: Person) => people.find(row => row.id === person.id) ?? person;
+    const avatarPerson = (person: Person) => people.find(row => row.id === person.id) ?? contacts.find(row => row.id === person.id) ?? person;
     const currentPeer = selected && avatarPerson(selected);
     const selectedSaved = selected && contacts.some(person => person.id === selected.id);
 
@@ -270,14 +271,13 @@ function App({ account, updateAccount, signOut, restoreSession }: { account: Acc
             setView(next); setResults(null); setPage(0); setBusy(false); setError('');
         }
     }
-    async function scan(kind: View, selection = criteria, searchTopics = selectedTopics) {
+    async function scan(selection = criteria, searchTopics = selectedTopics) {
         const sequence = ++requestCount.current;
         setBusy(true); setError(''); setResults(null);
         sounds.stop('GoEnd');
         void sounds.play('GoRadar');
         const minimumSweep = new Promise(resolve => window.setTimeout(resolve, 1350));
-        const { topic, ...rest } = selection;
-        const query = { ...rest, topics: kind === 'Trending' ? (topic ? [topic] : []) : searchTopics };
+        const query = { ...selection, topics: searchTopics };
         try {
             const [rows] = await Promise.all([api<Person[]>('radar', { ...query, includeDemo: showDemo }), minimumSweep]);
             if (sequence !== requestCount.current) return;
@@ -391,7 +391,7 @@ function App({ account, updateAccount, signOut, restoreSession }: { account: Acc
     const topicsSummary = selectedTopics.map(value => label(value)).join(', ') || 'All Topics';
     const applyFilters = () => {
         setCriteria(draft); setSelectedTopics(draftTopics); void sounds.play('WingOpen');
-        close(); void scan('Discover', draft, draftTopics);
+        close(); void scan(draft, draftTopics);
     };
     const term = contactSearch.trim().toLocaleLowerCase();
     const match = (person: Person) => [person.name, label(person.mood), label(person.topic)]
@@ -404,7 +404,7 @@ function App({ account, updateAccount, signOut, restoreSession }: { account: Acc
     const hotTopics = rankedTopics(results ?? people).filter(topic => topic.count > 0);
     const channelSearch = (topic: string) => {
         switchView('Discover'); setSelectedTopics([topic]); setCriteria({});
-        void scan('Discover', {}, [topic]);
+        void scan({}, [topic]);
     };
     const matchingPeople = snapshot.people.filter(person =>
         person.id !== account.id && (!person.demo || showDemo) &&
@@ -416,7 +416,7 @@ function App({ account, updateAccount, signOut, restoreSession }: { account: Acc
         .map(p => [p.id,p])).values()].slice(0,6) : [];
     const showInbox = () => { setShowArchive(false); open('inbox'); };
     const quickScan = (next: Criteria, choices: string[]) => {
-        setCriteria(next); setSelectedTopics(choices); void scan('Discover',next,choices);
+        setCriteria(next); setSelectedTopics(choices); void scan(next,choices);
     };
     return <main className="shell">
         {desktop ? <>
@@ -527,7 +527,7 @@ function App({ account, updateAccount, signOut, restoreSession }: { account: Acc
                 <div className="go-line">
                     {(desktop || maxPages > 1) && <button className="metal-button" aria-label="Previous results" disabled={activePage === 0}
                         onClick={() => setPage(activePage - 1)}>‹</button>}
-                    <button className="metal-button go" disabled={busy} onClick={() => void scan(view)}>GO</button>
+                    <button className="metal-button go" disabled={busy} onClick={() => void scan()}>GO</button>
                     {(desktop || maxPages > 1) && <button className="metal-button" aria-label="Next results" disabled={activePage === maxPages - 1}
                         onClick={() => setPage(activePage + 1)}>›</button>}
                 </div>
@@ -535,9 +535,8 @@ function App({ account, updateAccount, signOut, restoreSession }: { account: Acc
                     <label>Topic / Category<Select aria="Topic" value={selectedTopics.length>1?'multi':selectedTopics[0] ?? ''}
                         options={selectedTopics.length>1 ? [['multi',topicsSummary],...topicOptions] : topicOptions}
                         any="All Topics" onChange={v => quickScan(criteria,v ? [v] : [])}/></label>
-                    <button title="Refresh" aria-label="Refresh" onClick={() => void scan(view)}>↻</button>
-                    <label>Availability<Select aria="Availability" value={criteria.status ?? ''} options={statuses} any="All statuses"
-                        onChange={v => quickScan({...criteria,status:v},selectedTopics)}/></label>
+                    <button title="Refresh" aria-label="Refresh" onClick={() => void scan()}>↻</button>
+                    <small>Online users only</small>
                     <button aria-label="Search Filters" title="Search Filters" onClick={() => open('filters')}><Icon name="sliders" size={17}/></button>
                 </div> : <button data-wing className="panel criteria" onClick={() => open('filters')}>
                     <span>Topics: {topicsSummary}</span><span>Age range: {summary('age', 'Any')}</span>
@@ -568,7 +567,11 @@ function App({ account, updateAccount, signOut, restoreSession }: { account: Acc
                         <Select aria={filterLabels[key]} options={filterOptions(key)} any={key === 'region' ? 'World' : 'Any'}
                             value={trending[key] ?? ''} onChange={value => setTrending({ ...trending, [key]: value })} />
                     </label>)}
-                    <button className="metal-button go" disabled={busy} onClick={() => void scan('Trending', trending)}>GO</button>
+                    <button className="metal-button go" disabled={busy} onClick={() => {
+                        const { topic, ...filters } = trending;
+                        switchView('Discover');
+                        quickScan(filters, topic ? [topic] : []);
+                    }}>GO</button>
                 </div>
                 <section className="panel"><h2>Hot Now</h2>
                     {hotTopics.map(({ topic, name, count }) =>
@@ -606,7 +609,7 @@ function App({ account, updateAccount, signOut, restoreSession }: { account: Acc
                             event.target.checked ? [...values, value] : values.filter(item => item !== value))} />{title}
                     </label>)}
                 </fieldset>
-                {mobileFilters.map(([key, title]) => <label key={key}>{title}
+                {searchFilters.map(([key, title]) => <label key={key}>{title}
                     <Select aria={title} options={filterOptions(key as keyof typeof filterLabels)} value={draft[key] ?? ''}
                         any={key === 'region' ? 'World' : 'Any'}
                         onChange={value => setDraft({ ...draft, [key]: value })} />
