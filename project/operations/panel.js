@@ -237,7 +237,7 @@ async function settings() {
             default:
                 control.maxLength = definition.maxLength;
                 control.value = value;
-                control.required = true;
+                control.required = !definition.optional;
         }
         controls.set(key, control);
         form.append(label);

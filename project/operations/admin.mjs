@@ -4,6 +4,7 @@ import { openReleases } from './releases.mjs';
 
 const definitions = {
     ...JSON.parse(readFileSync(new URL('./settings.json', import.meta.url), 'utf8')),
+    googleSiteVerification: { label: 'SEO: Google Search Console verification code (content only)', value: '', optional: true, maxLength: 128 },
     seoTitle: { label: 'SEO: homepage title', value: 'Odigo Messenger | Discover People and Chat Online', maxLength: 100 },
     seoDescription: { label: 'SEO: homepage description', value: 'Explore the Odigo Messenger radar, find people by interest or language, organize your contacts and send private messages in Odigo Web.', maxLength: 300 },
     seoIndex: { label: 'SEO: allow public page indexing', value: true },
@@ -141,6 +142,7 @@ const memberSelect = `
 
 function usable(key, value) {
     if (!Object.hasOwn(definitions, key)) return false;
+    if (key === 'googleSiteVerification') return typeof value === 'string' && /^[A-Za-z0-9_-]{0,128}$/.test(value);
     const definition = definitions[key];
     switch (typeof definition.value) {
         case 'boolean': return typeof value === 'boolean';

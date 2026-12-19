@@ -1,11 +1,14 @@
 const escape = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export const pages = {
  '/features/': ['Odigo Messenger Features', 'Discover people by topic or language, organize contacts and send private messages.', 'Explore the radar, choose search filters and manage your discovery visibility.'],
- '/download/': ['Download Odigo Messenger', 'Explore Odigo for Windows, Android and the web.', 'Check the homepage for current download availability. You can also open Odigo Web in your browser.'],
- '/faq/': ['Odigo Messenger FAQ', 'Learn how to discover people and use Odigo Web.', 'Open Discover, choose search filters and select GO. To hide from the radar, change your discovery visibility.'],
+ '/download/': ['Download Odigo Messenger', 'Choose how to use Odigo Messenger. Open the web app, get the Android APK or check Windows installer availability.', 'Check the homepage for current download availability. You can also open Odigo Web in your browser.'],
+ '/faq/': ['Odigo Messenger FAQ', 'Find answers about signing in, finding people on the radar, hiding your profile, organizing contacts and installing Odigo on Android or Windows.', 'Open Discover, choose search filters and select GO. To hide from the radar, change your discovery visibility.'],
 };
+const androidPage = ['Download Odigo Messenger for Android', 'Get the Odigo Android APK or scan the QR code to open the download on your phone. Sign in to access your chats and contacts.'];
+const publicPaths = ['/', ...Object.keys(pages), '/android/'];
+
 export function seoHead(config, origin, pathname='/') {
- const page = pages[pathname];
+ const page = pathname === '/android/' ? androidPage : pages[pathname];
  const title = page?.[0] ?? config.seoTitle;
  const description = page?.[1] ?? config.seoDescription;
  const url = origin + pathname;
@@ -13,11 +16,27 @@ export function seoHead(config, origin, pathname='/') {
  const socialTitle = page ? title : config.seoSocialTitle;
  const socialDescription = page ? description : config.seoSocialDescription;
  const schema = {'@context':'https://schema.org','@graph':[{'@type':'WebSite','@id':origin+'/#site',url:origin+'/',name:config.siteName,inLanguage:'en'},{'@type':'WebApplication','@id':origin+'/#messenger',name:'Odigo Messenger',url:origin+'/web/',description:config.seoDescription,image,applicationCategory:'CommunicationApplication',browserRequirements:'Requires JavaScript'}]};
+ const current = {'@type':pathname === '/faq/' ? 'FAQPage' : 'WebPage','@id':url+'#page',url,name:title,
+    description,inLanguage:'en',isPartOf:{'@id':origin+'/#site'},about:{'@id':origin+'/#messenger'}};
+ if (page) {
+    const crumbs = {'@type':'BreadcrumbList','@id':url+'#breadcrumbs',itemListElement:[
+        {'@type':'ListItem',position:1,name:config.siteName,item:origin+'/'},
+        {'@type':'ListItem',position:2,name:title,item:url}
+    ]};
+    current.breadcrumb={'@id':crumbs['@id']};
+    schema['@graph'].push(crumbs);
+ }
+ if (pathname === '/faq/') current.mainEntity = questions.flatMap(([,items])=>items.map(([name,text])=>({
+    '@type':'Question', name, acceptedAnswer:{'@type':'Answer',text}
+ })));
+ schema['@graph'].push(current);
  const meta = (key,value,property=false) => '<meta '+(property?'property':'name')+'="'+key+'" content="'+escape(value)+'">';
- return ['<title>'+escape(title)+'</title>','<link rel="canonical" href="'+escape(url)+'">',meta('description',description),meta('robots',config.seoIndex?'index,follow,max-image-preview:large':'noindex,follow'),meta('og:type','website',true),meta('og:url',url,true),meta('og:site_name',config.siteName,true),meta('og:title',socialTitle,true),meta('og:description',socialDescription,true),meta('og:image',image,true),meta('twitter:card','summary'),meta('twitter:title',socialTitle),meta('twitter:description',socialDescription),meta('twitter:image',image),config.seoSchema?'<script type="application/ld+json">'+JSON.stringify(schema).replace(/</g,'\\u003c')+'</script>':''].join('\n');
+ return ['<title>'+escape(title)+'</title>','<link rel="canonical" href="'+escape(url)+'">',meta('description',description),meta('robots',config.seoIndex?'index,follow,max-image-preview:large':'noindex,follow'),meta('og:type','website',true),meta('og:url',url,true),meta('og:site_name',config.siteName,true),meta('og:title',socialTitle,true),meta('og:description',socialDescription,true),meta('og:image',image,true),meta('og:locale','en_US',true),meta('og:image:alt','Odigo Messenger logo',true),
+    pathname==='/' && /^[A-Za-z0-9_-]{1,128}$/.test(config.googleSiteVerification ?? '') ? meta('google-site-verification',config.googleSiteVerification) : '',
+    meta('twitter:card','summary'),meta('twitter:title',socialTitle),meta('twitter:description',socialDescription),meta('twitter:image',image),config.seoSchema?'<script type="application/ld+json">'+JSON.stringify(schema).replace(/</g,'\\u003c')+'</script>':''].join('\n');
 }
-export function renderLanding(html, config, origin) {
- return html.replace(/<title>[\s\S]*?<\/title>[\s\S]*?(?=<link rel="icon")/,()=>seoHead(config,origin)+'\n');
+export function renderLanding(html, config, origin, pathname='/') {
+ return html.replace(/<title>[\s\S]*?<\/title>[\s\S]*?(?=<link rel="icon")/,()=>seoHead(config,origin,pathname)+'\n');
 }
 const navigation = [['/features/','Features'],['/download/','Download'],['/faq/','FAQ']];
 function siteHeader(path) {
@@ -95,6 +114,6 @@ export function renderPage(config,origin,pathname) {
  </main>${siteFooter}</body></html>`;
 }
 export function sitemap(config,origin) {
- return '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+(config.seoIndex?['/',...Object.keys(pages)].map(p=>'<url><loc>'+escape(origin+p)+'</loc></url>').join(''):'')+'</urlset>';
+ return '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+(config.seoIndex?publicPaths.map(p=>'<url><loc>'+escape(origin+p)+'</loc></url>').join(''):'')+'</urlset>';
 }
 export function robots(origin) { return 'User-agent: *\nAllow: /\nSitemap: '+origin+'/sitemap.xml\n'; }

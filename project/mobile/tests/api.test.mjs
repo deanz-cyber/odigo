@@ -201,3 +201,23 @@ test('Android beta respects publication, version, channel and withdrawal', async
         assert.equal((await check('0.2.1')).updateAvailable, false);
     } finally { db.close(); }
 });
+
+test('Public sitemap, robots, canonical metadata and private routes', async () => {
+    const {base} = server;
+    const map = await (await fetch(base+'/sitemap.xml')).text();
+    assert.equal((map.match(/<loc>/g)||[]).length,5);
+    assert.ok((await (await fetch(base+'/robots.txt')).text()).includes('Sitemap: '+base+'/sitemap.xml'));
+    const titles = new Set();
+    for (const path of ['/','/faq/','/features/','/android/','/download/']) {
+        assert.ok(map.includes('<loc>'+base+path+'</loc>'));
+        const html = await (await fetch(base+path+'?utm_source=qa')).text();
+        assert.equal((html.match(/rel="canonical"/g)||[]).length,1);
+        assert.ok(html.includes('rel="canonical" href="'+base+path+'"'));
+        assert.ok(html.includes('property="og:url" content="'+base+path+'"'));
+        titles.add(html.match(/<title>(.*?)<\/title>/)[1]);
+    }
+    assert.equal(titles.size,5);
+    for (const path of ['/classic/','/web/','/mobile/','/admin/','/api/site']) {
+        assert.match((await fetch(base+path)).headers.get('x-robots-tag')||'',/noindex/);
+    }
+});
