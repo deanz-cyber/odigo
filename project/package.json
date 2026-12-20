@@ -30,6 +30,7 @@
     },
     "files": [
       "desktop.mjs",
+      "desktop-update.mjs",
       "update-security.mjs",
       "version.mjs",
       "versions.json",

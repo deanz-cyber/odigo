@@ -247,3 +247,28 @@ test('admin settings require an administrator and are never indexed', async () =
         assert.deepEqual(Object.keys(await response.json()), ['error']);
     }
 });
+
+test('admin draft -> package -> publish -> update notification -> withdraw', async () => {
+    const {availableDesktopUpdate} = await import('../../desktop-update.mjs');
+    const owner = await register(server.base, 'Release Owner');
+    const db = new DatabaseSync(server.database);
+    db.prepare("INSERT INTO odigo_admin_roles(account_id,role) VALUES (?, 'admin')").run(owner.id);
+    db.close();
+    const path = 'admin/releases';
+    const create = (route,body) => post(server.base, path+route,body,owner.token);
+    const check = () => availableDesktopUpdate(server.base,'2.0.1');
+    const draft = await create('',{platform:'desktop',architecture:'x64',channel:'stable',version:'9.5.1'});
+    assert.equal(draft.status,201);
+    const {id} = await draft.json();
+    assert.equal((await create('/publish?id='+id,{})).status,409);
+    assert.equal((await create('/packages?release_id='+id,{filename:'Odigo-Windows.zip',
+        architecture:'x64',url:'https://odigo.run.place/downloads/Odigo-Windows.zip',sha512:'a'.repeat(128),size:321})).status,201);
+    const poll = installed => availableDesktopUpdate('https://odigo.run.place',installed,(url,opts)=>fetch(server.base+url.pathname+url.search,opts));
+    assert.equal(await poll('2.0.1'),null);
+    assert.equal((await create('/publish?id='+id,{})).status,200);
+    assert.equal(await poll('2.0.1'),'9.5.1');
+    assert.equal(await poll('9.5.1'),null);
+    assert.equal(await check(),null);
+    assert.equal((await create('/withdraw?id='+id,{})).status,200);
+    assert.equal(await poll('2.0.1'),null);
+});
