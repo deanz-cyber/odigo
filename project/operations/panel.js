@@ -330,7 +330,7 @@ async function releases(version) {
             || pkg.url !== 'https://odigo.run.place' + path || pkg.filename !== path.split('/').pop()
             || !/^[a-f0-9]{128}$/.test(pkg.sha512)) throw Error('Unexpected package metadata.');
         inform('Checking the hosted package…');
-        const response = await fetch(pkg.url, {cache:'no-store',redirect:'error',credentials:'omit'});
+        const response = await fetch(path, {cache:'no-store',redirect:'error',credentials:'omit'});
         if (!response.ok) throw Error('Upload the package to ' + pkg.url + ' first.');
         const bytes = await response.arrayBuffer();
         const digest = new Uint8Array(await crypto.subtle.digest('SHA-512', bytes));
