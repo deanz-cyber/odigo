@@ -39,6 +39,21 @@ try {
         await page.setViewportSize({width,height});
         assert.ok(await page.locator('.shell,.rail,.page,.activity').evaluateAll(els =>
             els.every(e=>e.scrollWidth<=e.clientWidth && e.scrollHeight<=e.clientHeight)), 'Overflow at '+width);
+        for (const skin of ['ocean','liquid']) {
+            await page.getByLabel('Desktop theme').selectOption(skin);
+            await page.waitForSelector('html[data-odigo-theme="'+skin+'"]');
+            const spacing = await page.locator('.activity section>div').evaluateAll(lists => lists.every(list => {
+                const left = list.getBoundingClientRect().left;
+                const rows = [...list.querySelectorAll('.activity-row')];
+                return rows.length && list.scrollWidth <= list.clientWidth && rows.every(row => {
+                    const avatar = row.querySelector('.avatar').getBoundingClientRect();
+                    const end = row.lastElementChild.getBoundingClientRect().right;
+                    return avatar.left-left >= 10 && left+list.clientWidth-end >= 10 &&
+                        row.getBoundingClientRect().height-avatar.height >= 6;
+                });
+            }));
+            assert.ok(spacing, 'Activity list padding at '+width+' in '+skin);
+        }
         const box = await page.locator('.radar-face').boundingBox();
         assert.ok(Math.abs(box.width-box.height)<1);
     }
