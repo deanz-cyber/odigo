@@ -454,6 +454,20 @@ function App({ account, updateAccount, signOut, restoreSession }: { account: Acc
     const recent = desktop ? [...new Map([...chats, ...contacts, ...people, ...visiblePeers]
         .map(p => [p.id,p])).values()].slice(0,6) : [];
     const showInbox = () => { setShowArchive(false); open('inbox'); };
+    useEffect(() => {
+        if (!embedded) return;
+        function shortcut(event: MessageEvent) {
+            if (event.origin !== location.origin || event.source !== parent || event.data?.type !== 'odigo-tool') return;
+            if (panel || presenceMenu || busy) return;
+            switch (event.data.action) {
+                case 'inbox': showInbox(); break;
+                case 'filters': switchView('Discover'); open('filters'); break;
+                case 'profile': open('profile'); break;
+            }
+        }
+        window.addEventListener('message',shortcut);
+        return () => window.removeEventListener('message',shortcut);
+    });
     const quickScan = (next: Criteria, choices: string[]) => {
         setCriteria(next); setSelectedTopics(choices); void scan(next,choices);
     };
@@ -823,6 +837,17 @@ function Preview({signIn}: {signIn: () => void}) {
         const timer = setTimeout(() => { move(i => (i+1)%samples.length); scan(false); },1350);
         return () => clearTimeout(timer);
     }, [scanning]);
+    useEffect(() => {
+        function pick(event: MessageEvent) {
+            if (event.origin !== location.origin || event.source !== parent || event.data?.type !== 'odigo-tool') return;
+            if (!topics.includes(event.data.topic)) return;
+            setTopic(event.data.topic);
+            scan(true);
+        }
+        window.addEventListener('message', pick);
+        return () => window.removeEventListener('message', pick);
+    }, []);
+    useEffect(() => { parent.postMessage({type:'odigo-topic', topic},location.origin); }, [topic]);
     const people = [...samples.slice(offset), ...samples.slice(0, offset)].filter(p => !topic || p.topic === topic);
     return <main className="preview">
         <header><Brand/><span>Interactive demo</span>
@@ -884,9 +909,9 @@ function Root() {
             if (event.source === parent && event.origin === location.origin && event.data === 'odigo-open') setPreview(false);
         }
         window.addEventListener('message', open);
-        parent.postMessage({ type:'odigo-state', signedIn:!!account }, location.origin);
+        parent.postMessage({ type:'odigo-state', signedIn:!!account, preview }, location.origin);
         return () => window.removeEventListener('message', open);
-    }, [!!account]);
+    }, [!!account, preview]);
     if (restoring) return <div className="shell login"><Brand /><p role="status">Connecting…</p></div>;
     if (restoreError) return <div className="shell login"><Brand /><p role="alert">Could not connect.</p>
         <button className="metal-button" onClick={() => { setRestoreError(false); setRestoring(true); }}>Retry</button>
