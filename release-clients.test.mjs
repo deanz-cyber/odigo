@@ -22,3 +22,12 @@ for (const target of ['desktop','android','all']) test(target,()=>{
         assert.ok(gradle.includes('versionCode '+next.android.build));
     }
 });
+
+import { check, keys, cert } from './release-check.mjs';
+test('report every missing credential without revealing values',()=>{
+    const report = check(['desktop','android'],{}).issues.join(' ');
+    for (const key of [...keys,...cert]) assert.ok(report.includes(key));
+    const desktop = check(['desktop'],{CSC_KEY_PASSWORD:'secret-value'}).issues.join(' ');
+    assert.ok(!desktop.includes('secret-value') && !desktop.includes('ANDROID'));
+    assert.ok(!check(['android'],{}).issues.join(' ').includes('CSC_LINK'));
+});
