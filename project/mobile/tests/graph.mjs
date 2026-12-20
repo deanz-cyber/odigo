@@ -24,6 +24,7 @@ try {
         await button('Sign In').click();
         await page.locator('.radar-face').waitFor();
         assert.equal(await page.getByLabel('Availability').count(), 0);
+        assert.equal(await page.locator('.beam').count(), 0);
         await button('Search Filters').click();
         assert.equal(await page.locator('dialog select[aria-label=Status]').count(), 0);
         await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
@@ -33,6 +34,7 @@ try {
         await page.locator('.radar-face.scanning').waitFor();
         await page.locator('.radar-person[aria-label="Mira"]').waitFor();
         assert.equal(await page.locator('.radar-person[aria-label="Ivan"],.radar-person[aria-label="Ana"]').count(), 0);
+        assert.equal(await page.locator('.beam').count(), 0);
         if (path.startsWith('/web/')) {
             const beam = page.locator('.radar-face > .beam');
             for (const reducedMotion of ['no-preference', 'reduce']) {
@@ -58,6 +60,8 @@ try {
                 }
                 assert.ok(travel > 180, 'Expected more than half a turn');
                 await page.locator('.radar-face:not(.scanning)').waitFor();
+                assert.equal(await beam.count(), 0);
+                assert.ok(await page.locator('.radar-person[aria-label="Mira"]').isVisible());
                 console.log('PASS beam', path, reducedMotion, Math.round(travel), 'degrees');
             }
         }
