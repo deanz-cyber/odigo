@@ -38,6 +38,20 @@ try {
     await page.waitForURL(server.base+'/web/');
     const frame = page.frameLocator('#messenger iframe');
     await frame.locator('.preview').waitFor();
+    const manifest = await page.request.get(await page.locator('link[rel=manifest]').evaluate(el=>el.href));
+    assert.match(manifest.headers()['content-type'],/application\/manifest\+json/);
+    const config = await manifest.json();
+    assert.equal(config.start_url,'/web/?standalone=1');
+    assert.equal(config.display,'standalone');
+    for (const icon of config.icons) assert.ok((await page.request.get(server.base+icon.src)).ok());
+    await page.evaluate(()=>{
+        const event = new Event('beforeinstallprompt',{cancelable:true});
+        event.prompt = async ()=>{ window.promptCount=(window.promptCount||0)+1; };
+        window.dispatchEvent(event);
+    });
+    await page.locator('#install-web').click();
+    assert.equal(await page.evaluate(()=>window.promptCount),1);
+    await page.locator('#install-help').waitFor();
     const picker = frame.getByLabel('Theme',{exact:true});
     assert.equal(await picker.inputValue(),'liquid');
     assert.equal(await picker.locator('option').count(),10);

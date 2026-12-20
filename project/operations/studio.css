@@ -54,3 +54,8 @@
  .studio .intro.frame {gap:15px}
  .studio .pitch .launch {padding:9px 16px}
 }
+#install {margin-top:18px;font-size:15px;color:#a7dffd}
+#install summary,#install button {cursor:pointer}
+#install button {color:#effaff;font:inherit}
+#install details p {margin:10px 0;font-size:15px;line-height:1.55}
+#install a {text-decoration:underline}

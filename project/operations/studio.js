@@ -56,3 +56,23 @@ if (messenger) {
         if (e.key === 'Escape') { messenger.classList.remove('expanded'); syncSize(); }
     });
 }
+
+const install = document.getElementById('install');
+if (install) {
+    const button = document.getElementById('install-web');
+    const help = document.getElementById('install-help');
+    install.hidden = matchMedia('(display-mode: standalone)').matches;
+    window.addEventListener('beforeinstallprompt', event => {
+        event.preventDefault();
+        button.hidden = false;
+        help.hidden = true;
+        button.onclick = async () => {
+            button.hidden = true;
+            button.onclick = null;
+            help.hidden = false;
+            try { await event.prompt(); }
+            catch { help.open = true; }
+        };
+    });
+    window.addEventListener('appinstalled', () => { install.hidden = true; });
+}
