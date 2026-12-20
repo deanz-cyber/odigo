@@ -1,3 +1,4 @@
+import {check,keys,cert} from './release-check.mjs';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, existsSync } from 'node:fs';
@@ -48,13 +49,17 @@ function main([target,mode]) {
     const {clients,version,files} = plan(target,project);
     console.log('Release:',clients.join(' + '),version);
     if (mode === '--dry-run') return;
-    if (mode && mode !== '--ci') throw Error('Unknown argument');
+    if (mode && mode !== '--ci' && mode !== '--check') throw Error('Unknown argument');
     if (process.platform !== 'win32') throw Error('Run on Windows');
     const desktop = clients.includes('desktop'), android = clients.includes('android');
     const env = {...process.env};
-    const keys = ['ODIGO_ANDROID_KEYSTORE','ODIGO_ANDROID_STORE_PASSWORD','ODIGO_ANDROID_KEY_ALIAS','ODIGO_ANDROID_KEY_PASSWORD'];
-    const cert = ['CSC_LINK','CSC_KEY_PASSWORD'];
-    for (const key of [...(desktop?cert:[]),...(android?keys:[])]) if (!env[key]) throw Error('Missing '+key);
+    const {issues,fingerprint} = check(clients);
+    if (fingerprint) console.log('Android SHA-256:',fingerprint);
+    if (issues.length) throw Error(issues.join('\n'));
+    if (mode === '--check') {
+        console.log('Osnovna konfiguracija je prisutna. Potpisi paketa proveravaju se pri izradi.');
+        return;
+    }
     for (const key of [...keys,...cert,'ODIGO_ANDROID_EMBEDDED','ODIGO_ANDROID_DISTRIBUTION']) delete env[key];
     const signing = names => Object.fromEntries(names.map(k=>[k,process.env[k]]));
     const out = join(project,'release',version);
@@ -105,7 +110,10 @@ function main([target,mode]) {
             run(dir,'gradlew.bat --no-daemon :app:assembleRelease',{...embedded,...signing(keys),ODIGO_ANDROID_DISTRIBUTION:'1'});
             const filename = 'app-odigo.apk';
             copyFileSync(join(dir,'app/build/outputs/apk/release/app-release.apk'),join(dist,filename));
-            run(dist,'apksigner.bat verify --verbose --print-certs app-odigo.apk',{[Object.keys(env).find(k=>k.toUpperCase()==='PATH')]:join(tools,latest)+';'+process.env.PATH});
+            const report = execFileSync('cmd.exe',['/d','/c','apksigner.bat verify --verbose --print-certs app-odigo.apk'],
+                {cwd:dist,encoding:'utf8',env:{...env,[Object.keys(env).find(k=>k.toUpperCase()==='PATH')]:join(tools,latest)+';'+process.env.PATH}});
+            if (!report.toLowerCase().includes('signer #1 certificate sha-256 digest: '+fingerprint))
+                throw Error('APK signer does not match the selected keystore.');
             record('android',filename,'android');
         }
         for (const [file,value] of originals) if (read(join(project,file))!==value) throw Error('Changed during build: '+file);
@@ -122,4 +130,10 @@ function main([target,mode]) {
         console.log('Verified packages and draft manifests:',out,'Review and commit version files before the next release.');
     } finally { rmSync(temp,{recursive:true,force:true,maxRetries:4}); }
 }
-if (resolve(process.argv[1])===fileURLToPath(import.meta.url)) main(process.argv.slice(2));
+if (resolve(process.argv[1])===fileURLToPath(import.meta.url)) {
+    try { main(process.argv.slice(2)); }
+    catch (error) {
+        console.error('Izdanje nije zavrseno.\n'+error.message);
+        process.exitCode = 1;
+    }
+}
