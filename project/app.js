@@ -27,7 +27,7 @@ const emoticons = {
 
 const themePicker = byId('theme');
 const savedTheme = localStorage.getItem('radar-theme');
-if (['steel', 'green', 'retro', 'compact', 'odigo-classic'].includes(savedTheme)) {
+if ([...themePicker.options].some(option => option.value === savedTheme)) {
     themePicker.value = savedTheme;
     document.documentElement.dataset.theme = savedTheme;
 }
