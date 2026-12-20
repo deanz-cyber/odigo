@@ -7,7 +7,17 @@ if (messenger) {
     window.addEventListener('message', event => {
         if (event.origin !== location.origin || event.source !== frame.contentWindow) return;
         if (event.data?.type === 'odigo-accent' && /^#[0-9a-f]{6}$/i.test(event.data.accent)) messenger.style.setProperty('--glow',event.data.accent);
+        if (event.data?.type === 'odigo-topic') {
+            for (const button of document.querySelectorAll('[data-topic]')) {
+                button.setAttribute('aria-pressed', String(button.dataset.topic === event.data.topic));
+            }
+        }
         if (event.data?.type !== 'odigo-state') return;
+        const {signedIn, preview} = event.data;
+        document.getElementById('headline').textContent = signedIn ? 'Quick access' : preview ? 'Try the radar' : 'Join the conversation';
+        document.getElementById('guest-tools').hidden = signedIn || !preview;
+        document.getElementById('auth-hint').hidden = signedIn || preview;
+        document.getElementById('shortcuts').hidden = !signedIn;
         ready = true;
         signin.textContent = event.data.signedIn ? 'Messenger →' : 'Sign in →';
     });
@@ -19,6 +29,12 @@ if (messenger) {
             frame.focus();
             frame.contentWindow.postMessage('odigo-open',location.origin);
         });
+    }
+    for (const button of document.querySelectorAll('[data-topic],[data-action]')) {
+        button.onclick = () => {
+            messenger.scrollIntoView({block:'nearest'});
+            frame.contentWindow.postMessage({type:'odigo-tool', ...button.dataset}, location.origin);
+        };
     }
     function syncSize() {
         const full = !!document.fullscreenElement || messenger.classList.contains('expanded');

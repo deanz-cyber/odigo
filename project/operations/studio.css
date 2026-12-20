@@ -1,7 +1,7 @@
 .studio .intro.frame,.studio header .frame {width:min(1440px,94%)}
 .studio .intro.frame {display:grid;grid-template-columns:minmax(0,32fr) minmax(704px,68fr);gap:3%;padding-block:clamp(38px,5vw,84px)}
 .studio .pitch {padding:0}
-.studio h1 {font-size:clamp(36px,3.65vw,55px);line-height:1.08}
+.studio h1 {font-size:clamp(32px,3vw,44px);line-height:1.08}
 .studio .pitch p {font-size:clamp(16px,1.25vw,19px)}
 .studio .pitch .enter {flex-wrap:wrap;gap:18px}
 #messenger {position:relative;isolation:isolate;height:clamp(560px,41vw,635px);border-radius:20px;overflow:hidden;--glow:#58dfce;background:#091932;box-shadow:0 24px 65px #0006,0 0 0 1px #ffffff45,0 0 58px color-mix(in srgb,var(--glow) 20%,transparent)}
@@ -28,3 +28,29 @@
 .studio main {min-height:calc(100dvh - 80px)}
 .studio .intro.frame {min-height:calc(100dvh - 80px)}
 @media (max-width:1130px) { .studio .intro.frame {align-content:center} }
+
+.studio .pitch [hidden] {display:none}
+.studio .pitch h1 {margin:14px 0}
+.studio .pitch p {margin-bottom:18px}
+.studio .pitch svg {width:20px;height:20px;stroke:var(--tone,#7be9e0);fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.studio .topics,#shortcuts {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;max-width:350px;margin:0 0 24px}
+.studio .pitch button {justify-content:flex-start;gap:10px;background:#a0deff0d;border:1px solid #a9dfff40;border-radius:12px;padding:14px;font:600 15px "Segoe UI",sans-serif}
+.studio .pitch button:is(:hover,[aria-pressed=true]) {background:#41d6ff22;border-color:#6ddcf0;color:#fff}
+.studio .topics button:nth-child(2) {--tone:#c3acff}
+.studio .topics button:nth-child(3) {--tone:#ffb882}
+.studio .topics button:nth-child(4) {--tone:#87c6ff}
+#shortcuts {grid-template-columns:1fr;margin-top:24px}
+#shortcuts button {justify-content:space-between}
+#shortcuts span {color:#82ddff}
+@media(max-width:1130px){
+ .studio .intro.frame {align-content:start}
+ .studio .pitch h1 {font-size:28px;margin:6px 0}
+ .studio .topics,#shortcuts {display:flex;justify-content:center;flex-wrap:wrap;max-width:none;margin:12px auto}
+ .studio .pitch button {padding:9px 12px;font-size:14px}
+ .studio .pitch p {font-size:15px;margin-bottom:8px}
+}
+@media(max-width:540px){
+ .studio .pitch .topics {display:grid;max-width:320px}
+ .studio .intro.frame {gap:15px}
+ .studio .pitch .launch {padding:9px 16px}
+}

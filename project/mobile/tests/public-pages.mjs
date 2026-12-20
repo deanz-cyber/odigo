@@ -54,6 +54,11 @@ try {
         const box=await frame.locator('.radar-face').boundingBox();
         assert.ok(box.width>200 && Math.abs(box.height-box.width)<2,'Round demo radar '+width);
     }
+    await page.locator('[data-topic=Muzika]').click();
+    await frame.locator('.radar-face.scanning').waitFor();
+    assert.equal(await frame.getByLabel('Demo topic').inputValue(),'Muzika');
+    await frame.locator('.radar-person').first().waitFor();
+    assert.equal(await frame.locator('.radar-person').count(),2);
     await frame.locator('.go').click();
     await frame.locator('.radar-face.scanning').waitFor();
     await frame.locator('.radar-person').first().waitFor();
@@ -70,6 +75,13 @@ try {
     await frame.locator('.go').click();
     await frame.locator('.radar-face.scanning').waitFor();
     await frame.locator('.radar-face:not(.scanning)').waitFor();
+    for (const action of ['inbox','filters','profile']) {
+        await page.locator('[data-action='+action+']').click();
+        await frame.locator('dialog[open]').waitFor();
+        await frame.locator('dialog[open] [aria-label=Close]').first().click();
+        await frame.locator('dialog[open]').waitFor({state:'hidden'});
+    }
+    console.log('PASS web topic scan and account shortcuts');
     await frame.getByLabel('Desktop theme',{exact:true}).selectOption('aurora');
     await page.setViewportSize({width:390,height:820});
     await frame.locator('.navigation').waitFor();
