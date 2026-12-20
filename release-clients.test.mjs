@@ -31,3 +31,23 @@ test('report every missing credential without revealing values',()=>{
     assert.ok(!desktop.includes('secret-value') && !desktop.includes('ANDROID'));
     assert.ok(!check(['android'],{}).issues.join(' ').includes('CSC_LINK'));
 });
+
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, copyFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+test('desktop follows completed Android release once without changing Android files',()=>{
+    const dir = mkdtempSync(join(tmpdir(),'odigo-plan-'));
+    try {
+        const android = plan('android','project');
+        for (const [path,value] of Object.entries(android.files)) {
+            mkdirSync(dirname(join(dir,path)),{recursive:true});
+            writeFileSync(join(dir,path),value);
+        }
+        for (const name of ['package.json','package-lock.json']) copyFileSync(join('project',name),join(dir,name));
+        const desktop = plan('desktop',dir);
+        assert.equal(desktop.version,android.version);
+        assert.ok(!Object.keys(desktop.files).some(path=>path.startsWith('mobile/')));
+        for (const [path,value] of Object.entries(desktop.files)) writeFileSync(join(dir,path),value);
+        assert.notEqual(plan('desktop',dir).version,android.version);
+    } finally { rmSync(dir,{recursive:true,force:true}); }
+});
