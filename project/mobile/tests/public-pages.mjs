@@ -55,12 +55,14 @@ try {
         assert.ok(box.width>200 && Math.abs(box.height-box.width)<2,'Round demo radar '+width);
     }
     await page.locator('[data-topic=Muzika]').click();
-    await frame.locator('.radar-face.scanning').waitFor();
+    await frame.locator('.radar-face.scanning .beam').waitFor();
+    await frame.locator('.beam').waitFor({state:'detached'});
     assert.equal(await frame.getByLabel('Demo topic').inputValue(),'Muzika');
     await frame.locator('.radar-person').first().waitFor();
     assert.equal(await frame.locator('.radar-person').count(),2);
     await frame.locator('.go').click();
-    await frame.locator('.radar-face.scanning').waitFor();
+    await frame.locator('.radar-face.scanning .beam').waitFor();
+    await frame.locator('.beam').waitFor({state:'detached'});
     await frame.locator('.radar-person').first().waitFor();
     await page.locator('#expand-app').click();
     await page.getByRole('button',{name:'Exit full screen'}).click();
@@ -73,7 +75,8 @@ try {
     await frame.getByRole('button',{name:'Create Account',exact:true}).click();
     await frame.locator('.shell .rail').waitFor();
     await frame.locator('.go').click();
-    await frame.locator('.radar-face.scanning').waitFor();
+    await frame.locator('.radar-face.scanning .beam').waitFor();
+    await frame.locator('.beam').waitFor({state:'detached'});
     await frame.locator('.radar-face:not(.scanning)').waitFor();
     for (const action of ['inbox','filters','profile']) {
         await page.locator('[data-action='+action+']').click();

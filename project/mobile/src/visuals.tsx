@@ -88,39 +88,27 @@ export const radarPageSize = positions.length;
 const ring = [[50,12],[84,31],[84,65],[50,84],[16,65],[16,31]];
 export function RadarFace({ people, scanning, select, compact }: { compact?: boolean; people: Person[]; scanning: boolean; select: (p: Person) => void }) {
     const beam = useRef<HTMLDivElement>(null);
-    const angle = useRef(0);
     useLayoutEffect(() => {
         const element = beam.current;
         if (!element || location.pathname !== '/web/') return;
         const reduced = matchMedia('(prefers-reduced-motion: reduce)');
         let frame = 0;
         const start = performance.now();
-        const initial = angle.current;
         const draw = (now: number) => {
             const elapsed = Math.max(0, now - start);
-            const turns = elapsed / (scanning ? 1350 : 12000);
+            const turns = elapsed / 1350;
             // Reduced motion allows one requested sweep, never continuous rotation.
-            angle.current = (initial + (reduced.matches ? Math.min(turns, 1) : turns)) % 1;
-            element.style.transform = `rotate(${angle.current}turn)`;
+            const angle = reduced.matches ? Math.min(turns, 1) : turns % 1;
+            element.style.transform = `rotate(${angle}turn)`;
             if (!reduced.matches || turns < 1) frame = requestAnimationFrame(draw);
         };
-        const idle = () => {
-            cancelAnimationFrame(frame);
-            if (compact && !reduced.matches) frame = requestAnimationFrame(draw);
-        };
-        if (scanning) frame = requestAnimationFrame(draw);
-        else if (compact) {
-            idle();
-            reduced.addEventListener('change', idle);
-        }
-        return () => {
-            cancelAnimationFrame(frame);
-            reduced.removeEventListener('change', idle);
-        };
-    }, [compact, scanning]);
+        frame = requestAnimationFrame(draw);
+        return () => cancelAnimationFrame(frame);
+    }, [scanning]);
     const points = compact ? ring : positions;
     return <div className={`radar-face ${scanning ? 'scanning' : ''}`}>
-        <div className="radar-grid" aria-hidden="true" /><div ref={beam} className="beam" aria-hidden="true" />
+        <div className="radar-grid" aria-hidden="true" />
+        {scanning && <div ref={beam} className="beam" aria-hidden="true" />}
         <span className="radar-center" aria-hidden="true">Ø</span>
         {people.map((person, index) => <button type="button" key={person.id}
             aria-label={person.demo ? `${person.name} (demo)` : person.name}
