@@ -53,6 +53,9 @@ try {
     await frame.locator('.go').click();
     await frame.locator('.radar-face.scanning').waitFor();
     await frame.locator('.radar-person').first().waitFor();
+    await page.locator('#expand-app').click();
+    await page.getByRole('button',{name:'Exit full screen'}).click();
+    await page.getByRole('button',{name:'Full screen',exact:true}).waitFor();
     await page.locator('.pitch .launch').click();
     await frame.getByText('Create an account',{exact:true}).click();
     await frame.getByLabel('Display name').fill('Odigo Test');
@@ -73,6 +76,23 @@ try {
     await frame.locator('.rail').waitFor();
     assert.equal(await frame.getByLabel('Desktop theme',{exact:true}).inputValue(),'aurora');
     console.log('PASS 10 skins, responsive embedded demo, registration, scan, resize and restore');
+    await page.goto(server.base+'/classic/');
+    await page.locator('#email').fill('landing@example.test');
+    await page.locator('#password').fill('StudioTest-1234');
+    await page.locator('#join-submit').click();
+    await page.locator('#profile-button').click();
+    const classicTheme = page.locator('#theme');
+    assert.equal(await classicTheme.inputValue(),'steel');
+    const classic = new Set();
+    for (let i=0; i<10; i++) {
+        await classicTheme.selectOption({index:i});
+        classic.add(await page.locator('body').evaluate(el => getComputedStyle(el).backgroundImage));
+    }
+    assert.equal(classic.size,10);
+    await page.reload();
+    await page.locator('#workspace').waitFor();
+    assert.equal(await classicTheme.inputValue(),'liquid');
+    console.log('PASS full screen and Classic themes');
     assert.deepEqual(errors,[]);
     console.log('PASS public pages');
 } finally { await browser.close(); await server.close(); }

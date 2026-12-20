@@ -813,7 +813,8 @@ const samples: Person[] = ['Lana','Milan','Iva','Nikola','Alex','Orion'].map((na
     id:'sample-'+i, name, avatar_id:[1,2,7,6,9,11][i], status:'Dostupan', topic:topics[i%topics.length],
 }));
 function Preview({signIn}: {signIn: () => void}) {
-    const [theme, setTheme] = useState(savedTheme);
+    const [theme, setTheme] = useState(() => themes.slice(0,10).some(([key]) => key === savedTheme()) ? savedTheme() : defaultTheme);
+    useEffect(() => applyTheme(theme), [theme]);
     const [topic, setTopic] = useState('');
     const [scanning, scan] = useState(false);
     const [offset, move] = useState(0);
@@ -824,15 +825,17 @@ function Preview({signIn}: {signIn: () => void}) {
     }, [scanning]);
     const people = [...samples.slice(offset), ...samples.slice(0, offset)].filter(p => !topic || p.topic === topic);
     return <main className="preview">
-        <header><Brand/><span>Live demo</span>
+        <header><Brand/><span>Interactive demo</span>
             <Select aria="Theme" options={themes.slice(0,10)} value={theme} onChange={v => {
-                setTheme(v); applyTheme(v); localStorage.setItem(themeKey,v);
+                setTheme(v); localStorage.setItem(themeKey,v);
             }}/>
             <button onClick={signIn}>Sign in</button>
         </header>
         <aside>
             <button onClick={signIn}><Avatar person={samples[4]} size={36}/>Guest</button>
-            {nav.map(([name,icon]) => <button key={name} onClick={name === 'Discover' ? () => scan(true) : signIn}>
+            {([['Radar','radar'],['Graph','graph'],['Search','discover'],['Channels','channels'],['Friends','contact']] as const)
+                .map(([name,icon]) => <button key={name} aria-current={name === 'Radar' ? 'page' : undefined}
+                    onClick={name === 'Radar' ? () => scan(true) : signIn}>
                 <Icon name={icon} size={18}/>{name}</button>)}
         </aside>
         <section>

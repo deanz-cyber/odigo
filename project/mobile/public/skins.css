@@ -120,3 +120,15 @@ html.embedded .shell .topbar {padding-right:48px}
 @media (min-width:820px){
  html:not(.desktop):not(.embedded) .shell:not(.login):has(.topbar) {max-width:1180px}
 }
+.preview aside [aria-current] {background:color-mix(in srgb,var(--accent) 24%,transparent);box-shadow:inset 3px 0 var(--accent)}
+.preview aside button:first-child {border-bottom:1px solid #ffffff40;padding-bottom:14px}
+.preview .radar-face:not(.scanning) .beam {transform:rotate(125deg)}
+.preview .radar-face .radar-name {color:#fff}
+.preview article .avatar {flex-shrink:0}
+.preview .go {min-height:38px}
+.preview section select {min-width:145px}
+html.embedded .preview header {background:transparent}
+@media(max-width:360px) {
+ .preview footer button {padding-inline:3px}
+ .embedded .topbar {padding-left:5px}
+}
