@@ -100,7 +100,7 @@ const download = `<div class="guide-intro"><span class="kicker">Odigo Messenger<
 <div class="platform-grid frame">
 <section><span class="kicker">Browser</span><h2>Odigo Web</h2><p>Open the radar and chat directly in your browser. No installation required.</p><a href="/web/">Open Odigo Web →</a></section>
 <section><span class="kicker">Mobile</span><h2>Android</h2><p>Get the APK on your phone or scan the download QR code from another screen.</p><a href="/android/">Get the Android app →</a></section>
-<section id="windows"><span class="kicker">Desktop</span><h2>Windows</h2><p>Keep the radar, conversations and contacts together in a compact desktop window.</p>
+<section id="windows"><span class="kicker">Desktop</span><h2>Windows</h2><p>Use Odigo Web in its own window without downloading an EXE.</p><a href="/web/#install">Install Odigo Web →</a><br>
 <a id="windows-download" href="/downloads/Odigo-Windows.zip" hidden>Download for Windows ↓</a><span id="windows-label">Windows x64</span><small id="windows-unavailable"> <a href="/web/">Use Odigo Web →</a></small></section></div>`;
 
 export function renderPage(config,origin,pathname) {

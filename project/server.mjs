@@ -38,6 +38,7 @@ const staticFiles = {
     '/robots.txt': ['operations/robots.txt', 'text/plain; charset=utf-8'],
     '/sitemap.xml': ['operations/sitemap.xml', 'application/xml; charset=utf-8'],
     '/': ['operations/landing.html', 'text/html; charset=utf-8'],
+    '/web/odigo.webmanifest': ['operations/odigo.webmanifest', 'application/manifest+json'],
     '/web/': ['mobile/dist/index.html', 'text/html; charset=utf-8'],
     '/operations/studio.css': ['operations/studio.css', 'text/css; charset=utf-8'],
     '/operations/studio.js': ['operations/studio.js', 'text/javascript; charset=utf-8'],
@@ -278,7 +279,7 @@ async function handleRequest(request, response, publicOrigin) {
             let bytes = await readFile(new URL(file, import.meta.url));
             if (url.pathname === '/web/') {
                 const html = bytes.toString('utf8').replace('<title>Odigo Mobile</title>', '<title>Odigo Web</title>')
-                    .replace('</head>', '<link rel="stylesheet" href="/operations/web.css"></head>');
+                    .replace('</head>', '<link rel="manifest" href="/web/odigo.webmanifest"><link rel="stylesheet" href="/operations/web.css"></head>');
                 bytes = Buffer.from(html);
             }
             if (type.startsWith('text/')) response.setHeader('Cache-Control', 'no-cache');
