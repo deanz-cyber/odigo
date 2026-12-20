@@ -182,7 +182,7 @@ export function openOperations(db, transaction, bumpPresence) {
     return {
         settings,
         role,
-        releases,
+        ...releases,
         bootstrap(email) {
             return transaction(() => {
                 if (db.prepare("SELECT 1 FROM odigo_admin_roles WHERE role='admin'").get()) return null;
@@ -294,7 +294,7 @@ export async function serveAdmin({ request, response, url, operations, actor, se
     if (!role || role === 'member') return send(response, 403, { error: 'Administrator access required.' });
     const key = request.method + ' ' + url.pathname;
     const adminOnly = new Set(['GET /api/admin/settings', 'PUT /api/admin/settings', 'GET /api/admin/audit',
-        'POST /api/admin/impersonate', 'GET /api/admin/releases', 'POST /api/admin/releases',
+        'POST /api/admin/impersonate', 'GET /api/admin/releases/id', 'GET /api/admin/releases', 'POST /api/admin/releases',
         'PATCH /api/admin/releases', 'POST /api/admin/releases/publish', 'POST /api/admin/releases/withdraw',
         'POST /api/admin/releases/deprecate', 'DELETE /api/admin/releases',
         'POST /api/admin/releases/packages', 'DELETE /api/admin/releases/packages',

@@ -294,20 +294,20 @@ async function releases(version) {
     filterForm.className = 'actions';
     const channelSelect = element('select');
     channelSelect.name = 'channel';
-    channelSelect.append(element('option', 'All channels', { value: '' }));
-    for (const c of channels) channelSelect.append(element('option', c, { value: c }));
+    channelSelect.append(new Option('All channels', ''));
+    for (const c of channels) channelSelect.append(new Option(c, c));
     const platformSelect = element('select');
     platformSelect.name = 'platform';
-    platformSelect.append(element('option', 'All platforms', { value: '' }));
-    for (const p of platforms) platformSelect.append(element('option', p, { value: p }));
+    platformSelect.append(new Option('All platforms', ''));
+    for (const p of platforms) platformSelect.append(new Option(p, p));
     const archSelect = element('select');
     archSelect.name = 'architecture';
-    archSelect.append(element('option', 'All architectures', { value: '' }));
-    for (const a of architectures) archSelect.append(element('option', a, { value: a }));
+    archSelect.append(new Option('All architectures', ''));
+    for (const a of architectures) archSelect.append(new Option(a, a));
     const statusSelect = element('select');
     statusSelect.name = 'status';
-    statusSelect.append(element('option', 'All statuses', { value: '' }));
-    for (const s of statuses) statusSelect.append(element('option', s, { value: s }));
+    statusSelect.append(new Option('All statuses', ''));
+    for (const s of statuses) statusSelect.append(new Option(s, s));
     const filterSubmit = element('button', 'Filter');
     filterForm.append(
         element('label', 'Channel ', channelSelect),
@@ -321,6 +321,45 @@ async function releases(version) {
     createBtn.className = 'primary';
     const actionsBar = element('div', undefined, createBtn);
     actionsBar.className = 'actions';
+    actionsBar.hidden = account.role !== 'admin';
+    async function verifyPackage(release, pkg) {
+        const desktop = release.platform === 'desktop';
+        const path = desktop ? '/downloads/Odigo-Windows.zip' : '/android/app-odigo.apk';
+        if ((!desktop && release.platform !== 'android') || release.channel !== (desktop ? 'stable' : 'beta')
+            || release.architecture !== (desktop ? 'x64' : 'universal') || pkg.architecture !== release.architecture
+            || pkg.url !== 'https://odigo.run.place' + path || pkg.filename !== path.split('/').pop()
+            || !/^[a-f0-9]{128}$/.test(pkg.sha512)) throw Error('Unexpected package metadata.');
+        inform('Checking the hosted package…');
+        const response = await fetch(pkg.url, {cache:'no-store',redirect:'error',credentials:'omit'});
+        if (!response.ok) throw Error('Upload the package to ' + pkg.url + ' first.');
+        const bytes = await response.arrayBuffer();
+        const digest = new Uint8Array(await crypto.subtle.digest('SHA-512', bytes));
+        if (bytes.byteLength !== pkg.size || Array.from(digest,b=>b.toString(16).padStart(2,'0')).join('') !== pkg.sha512)
+            throw Error('Hosted file differs from the build. Check the upload.');
+    }
+    function importButton(draft) {
+        return button(draft ? 'Attach JSON' : 'Import release JSON', () => {
+            const file = element('input');
+            file.type = 'file';
+            file.accept = '.json';
+            file.onchange = () => run(async () => {
+                if (!file.files.length) return;
+                const {release, package:pkg} = JSON.parse(await file.files[0].text());
+                const {platform,version,architecture,channel} = release;
+                const fields = {platform,version,architecture,channel};
+                if (draft && Object.keys(fields).some(k=>draft[k]!==fields[k])) throw Error('Different draft.');
+                await verifyPackage(fields,pkg);
+                const {id} = draft || await api('admin/releases','POST',fields);
+                try {
+                    const {filename,url,size,sha512} = pkg;
+                    await api('admin/releases/packages?release_id='+id,'POST',{filename,url,size,sha512,architecture});
+                } finally { await load(); }
+                inform('Package verified. Review the draft before publishing.');
+            });
+            file.click();
+        });
+    }
+    actionsBar.append(importButton());
 
     const { wrap, body } = table(['Version', 'Channel', 'Platform', 'Arch', 'Status', 'Rollout %', 'Mandatory', 'Created', 'Actions']);
     let cursor;
@@ -335,7 +374,7 @@ async function releases(version) {
         const formData = new FormData(filterForm);
         for (const [key, value] of formData) if (value) params.set(key, value);
         if (after) params.set('before', after);
-        params.set('limit', String(pageSize));
+
         const data = await api('admin/releases?' + params);
         if (call !== requestVersion || version !== renderVersion) return;
         cursor = data.next;
@@ -360,7 +399,7 @@ async function releases(version) {
 
             if (account.role === 'admin') {
                 if (release.status === 'draft') {
-                    actions.append(button('Edit', () => showEditRelease(release)),
+                    actions.append(button('Edit', () => showEditRelease(release)), importButton(release),
                         button('Publish', () => publishRelease(release.id)),
                         button('Delete', () => deleteRelease(release.id)));
                 } else if (release.status === 'published') {
@@ -391,6 +430,12 @@ async function releases(version) {
     });
 
     async function publishRelease(id) {
+        const release = await api('admin/releases/id?id=' + id);
+        if (['desktop','android'].includes(release.platform)) {
+            if (!release.packages.length) throw Error('Attach the release JSON first.');
+            for (const pkg of release.packages) await verifyPackage(release,pkg);
+        }
+        if (!confirm('Publish ' + release.platform + ' ' + release.version + '?')) return inform();
         await api('admin/releases/publish?id=' + id, 'POST');
         await load();
         inform('Release published.');
@@ -413,9 +458,10 @@ async function releases(version) {
     }
 
     async function showReleaseDetails(id) {
-        const data = await api('admin/releases?id=' + id);
-        const release = data;
-        const dialog = createReleaseDialog(release, true);
+        const data = await api('admin/releases/id?id=' + id);
+        const dialog = element('dialog', undefined, element('pre', JSON.stringify(data,null,2)), button('Close',()=>dialog.close()));
+        document.body.append(dialog);
+        dialog.onclose = () => dialog.remove();
         dialog.showModal();
     }
 
@@ -446,17 +492,17 @@ async function releases(version) {
         const channelSelect = element('select');
         channelSelect.name = 'channel';
         channelSelect.required = true;
-        for (const c of channels) channelSelect.append(element('option', c, { value: c }));
+        for (const c of channels) channelSelect.append(new Option(c, c));
 
         const platformSelect = element('select');
         platformSelect.name = 'platform';
         platformSelect.required = true;
-        for (const p of platforms) platformSelect.append(element('option', p, { value: p }));
+        for (const p of platforms) platformSelect.append(new Option(p, p));
 
         const archSelect = element('select');
         archSelect.name = 'architecture';
         archSelect.required = true;
-        for (const a of architectures) archSelect.append(element('option', a, { value: a }));
+        for (const a of architectures) archSelect.append(new Option(a, a));
 
         const minVersionInput = element('input');
         minVersionInput.name = 'minimum_client_version';
@@ -510,24 +556,28 @@ async function releases(version) {
 
         const submit = element('button', isEdit ? 'Save' : 'Create');
         submit.className = 'primary';
-        const cancel = button('Cancel', () => dialog.close());
+        const cancel = button('Cancel', () => dialogEl.close());
         const btnWrap = element('div', undefined, submit, cancel);
         btnWrap.className = 'actions';
         form.append(btnWrap);
 
-        const close = button('Close', () => dialog.close());
+        const close = button('Close', () => dialogEl.close());
         close.hidden = true;
         const dialogEl = element('dialog', undefined, title, form, close);
+        document.body.append(dialogEl);
+        dialogEl.onclose = () => dialogEl.remove();
+        if (isEdit) channelSelect.disabled = platformSelect.disabled = archSelect.disabled = true;
         dialogEl.id = 'release-dialog';
         dialogEl.className = 'panel release-dialog';
         dialogEl.setAttribute('aria-labelledby', title.id);
 
         form.addEventListener('submit', async event => {
             event.preventDefault();
+            try {
             const formData = new FormData(form);
-            const data = {};
+            const data = { mandatory: 0 };
             for (const [key, value] of formData) {
-                if (key === 'mandatory') data[key] = value === 'on';
+                if (key === 'mandatory') data[key] = 1;
                 else if (key === 'rollout_percentage') data[key] = Number(value);
                 else data[key] = value.trim();
             }
@@ -540,6 +590,7 @@ async function releases(version) {
             }
             await load();
             dialogEl.close();
+            } catch (error) { alert(error.message); }
         });
 
         return dialogEl;

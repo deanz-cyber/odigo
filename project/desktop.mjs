@@ -1,3 +1,4 @@
+import { availableDesktopUpdate } from './desktop-update.mjs';
 import { app, BrowserWindow, dialog, session, shell } from 'electron';
 import { readFileSync, appendFileSync, mkdirSync, statSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
@@ -30,6 +31,19 @@ if (origin.protocol !== 'https:' || origin.href !== origin.origin + '/') {
 }
 const entry = new URL('/web/?desktop=1', origin);
 app.setName('Odigo Desktop');
+
+async function notifyUpdate(window) {
+    if (!app.isPackaged || process.platform !== 'win32' || process.arch !== 'x64') return;
+    const installed = app.getVersion();
+    const latest = await availableDesktopUpdate(origin, installed);
+    if (!latest || window.isDestroyed()) return;
+    const choice = await dialog.showMessageBox(window, {
+        type: 'info', title: 'Odigo Desktop', message: 'Odigo ' + latest + ' is available',
+        detail: 'Installed version: ' + installed + '. Open the official download page to update.',
+        buttons: ['Open download page', 'Later'], defaultId: 1, cancelId: 1
+    });
+    if (choice.response === 0) await shell.openExternal(new URL('/download/#windows', origin).href);
+}
 
 async function openClient() {
     log('Creating BrowserWindow');
@@ -66,6 +80,7 @@ async function openClient() {
             log('Loading web client');
             await window.loadURL(entry.href);
             log('loadURL completed');
+            void notifyUpdate(window).catch(error => log('Update check failed', error));
             return;
         } catch (error) {
             log('loadURL rejected', error);
