@@ -39,6 +39,8 @@ const staticFiles = {
     '/sitemap.xml': ['operations/sitemap.xml', 'application/xml; charset=utf-8'],
     '/': ['operations/landing.html', 'text/html; charset=utf-8'],
     '/web/': ['mobile/dist/index.html', 'text/html; charset=utf-8'],
+    '/operations/studio.css': ['operations/studio.css', 'text/css; charset=utf-8'],
+    '/operations/studio.js': ['operations/studio.js', 'text/javascript; charset=utf-8'],
     '/operations/web.css': ['operations/web.css', 'text/css; charset=utf-8'],
 
     '/admin/': ['operations/admin.html', 'text/html; charset=utf-8'],
@@ -207,6 +209,9 @@ async function handleRequest(request, response, publicOrigin) {
             let body, type = 'text/html; charset=utf-8';
             if (pathname === '/android/') body = renderLanding(await readFile(new URL('operations/android-download.html', import.meta.url), 'utf8'), settings(), canonicalOrigin, pathname);
             else if (pathname === '/') body = renderLanding(await readFile(new URL('operations/landing.html', import.meta.url), 'utf8'), settings(), canonicalOrigin);
+            else if (pathname === '/web/' && !['desktop', 'embed', 'standalone'].some(key => url.searchParams.get(key) === '1')) {
+                body = await readFile(new URL('operations/studio.html', import.meta.url), 'utf8');
+            }
             else if (Object.hasOwn(pages, pathname)) body = renderPage(settings(), canonicalOrigin, pathname);
             else if (pathname === '/sitemap.xml') { body = sitemap(settings(), canonicalOrigin); type = 'application/xml; charset=utf-8'; }
             else if (pathname === '/robots.txt') { body = robots(canonicalOrigin); type = 'text/plain; charset=utf-8'; }

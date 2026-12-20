@@ -302,7 +302,7 @@ try {
     const desktop = await browser.newPage({ viewport: { width: 1024, height: 840 } });
     watch(desktop);
     await observeAudio(desktop);
-    await signIn(desktop, peers[1], '/web/');
+    await signIn(desktop, peers[1], '/web/?standalone=1');
     await desktop.locator('.topbar').getByRole('button', { name: 'Search Filters', exact: true }).click();
     await desktop.getByRole('dialog', { name: 'Search Filters' }).waitFor();
     await desktop.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
@@ -358,7 +358,7 @@ try {
     const login = await browser.newPage();
     await signIn(login, own);
     const unchecked = await browser.newPage({ storageState: await login.context().storageState() });
-    await unchecked.goto(server.base + '/web/');
+    await unchecked.goto(server.base + '/web/?standalone=1');
     await unchecked.getByRole('heading', { name: 'Sign In', exact: true }).waitFor();
     await unchecked.close();
     await login.close();
@@ -370,7 +370,7 @@ try {
     await optIn.close();
 
     const reopened = await browser.newPage({ storageState: state });
-    await reopened.goto(server.base + '/web/');
+    await reopened.goto(server.base + '/web/?standalone=1');
     await reopened.getByRole('heading', { name: 'Discover', exact: true }).waitFor();
     await reopened.goto(server.base + '/classic/');
     await reopened.locator('#workspace').waitFor();
@@ -383,7 +383,7 @@ try {
     await reopened.getByRole('heading', { name: 'Sign In', exact: true }).waitFor();
     await reopened.close();
     const revoked = await browser.newPage({ storageState: state });
-    await revoked.goto(server.base + '/web/');
+    await revoked.goto(server.base + '/web/?standalone=1');
     await revoked.getByRole('heading', { name: 'Sign In', exact: true }).waitFor();
     await revoked.close();
     results.push('Remember me survives a browser restart across mobile, desktop and classic only when selected; logout clears it');

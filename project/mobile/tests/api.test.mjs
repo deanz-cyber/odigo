@@ -16,7 +16,21 @@ after(async () => { await server?.close(); });
 
 test('Classic and Mobile entry points serve independently', async () => {
     const landing = await fetch(server.base + '/');
-    assert.match(await landing.text(), /Open Odigo Classic/);
+    const home = await landing.text();
+    assert.match(home, /Open Odigo Classic/);
+    assert.match(home, /LandingDiscover.png/);
+    assert.doesNotMatch(home, /<iframe|studio\.js/);
+    const web = await fetch(server.base + '/web');
+    assert.equal(web.url,server.base + '/web/');
+    assert.match(web.headers.get('x-robots-tag'), /noindex/);
+    assert.match(await web.text(), /<iframe src="\/web\/\?embed=1"/);
+    for (const mode of ['desktop','standalone','embed']) {
+        const client = await fetch(server.base + '/web/?'+mode+'=1');
+        const body = await client.text();
+        assert.match(body, /mobile\/app\.js/);
+        assert.doesNotMatch(body, /<iframe/);
+        assert.ok(client.headers.get('content-security-policy').endsWith(mode==='embed' ? "frame-ancestors 'self'" : "frame-ancestors 'none'"));
+    }
     const classic = await fetch(server.base + '/classic/');
     assert.equal(classic.status, 200);
     const classicContent = await classic.text();
