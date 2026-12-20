@@ -32,6 +32,10 @@ try {
             assert.equal(await page.locator('details:visible').count(),13);
         }
     }
+    assert.equal(await page.locator('iframe').count(),0);
+    await page.locator('.showroom').waitFor();
+    await page.locator('.pitch .launch').click();
+    await page.waitForURL(server.base+'/web/');
     const frame = page.frameLocator('#messenger iframe');
     await frame.locator('.preview').waitFor();
     const picker = frame.getByLabel('Theme',{exact:true});

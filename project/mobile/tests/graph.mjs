@@ -11,7 +11,7 @@ try {
         await post(server.base, 'presence', { status, topic: name === 'Ana' ? 'Igre' : 'Muzika' }, peer.token);
         await post(server.base, 'sync', {}, peer.token);
     }
-    for (const [tab, path, width, height] of [['Graph','/web/?desktop=1',712,548], ['Trending','/web/',1280,800], ['Trending','/mobile/',360,800]]) {
+    for (const [tab, path, width, height] of [['Graph','/web/?desktop=1',712,548], ['Trending','/web/?standalone=1',1280,800], ['Trending','/mobile/',360,800]]) {
         const user = await register(server.base, tab + width);
         const page = await browser.newPage({ viewport: { width, height } });
         page.setDefaultTimeout(6000);
