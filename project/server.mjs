@@ -31,6 +31,8 @@ let database;
 const store = () => database ??= openRadarStore();
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const staticFiles = {
+    '/mobile/skins.css': ['mobile/dist/skins.css', 'text/css; charset=utf-8'],
+    '/mobile/sunset.webp': ['mobile/dist/sunset.webp', 'image/webp'],
     '/android/': ['operations/android-download.html', 'text/html; charset=utf-8'],
     '/classic/': ['index.html', 'text/html; charset=utf-8'],
     '/robots.txt': ['operations/robots.txt', 'text/plain; charset=utf-8'],
@@ -185,7 +187,8 @@ async function handleRequest(request, response, publicOrigin) {
     response.setHeader('X-Content-Type-Options', 'nosniff');
     response.setHeader('Referrer-Policy', 'no-referrer');
     response.setHeader('Content-Security-Policy',
-        "default-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'");
+        "default-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; frame-ancestors " +
+        (url.pathname === '/web/' && url.searchParams.get('embed') === '1' ? "'self'" : "'none'"));
     try {
         if (['GET', 'HEAD'].includes(request.method) && canonicalPaths.has(url.pathname)) {
             response.writeHead(308, { Location: url.pathname + '/' + url.search });

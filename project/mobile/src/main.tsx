@@ -26,8 +26,35 @@ const presence: PresenceItem[] = [
     { key: 'intention', title: 'Intention', row: 60, options: intentions },
 ];
 const themes: Option[] = [
+    ['ocean', 'Ocean Classic'],
+    ['aurora', 'Aurora Glass'],
+    ['arctic', 'Arctic Light'],
+    ['matrix', 'Matrix Green'],
+    ['tropical', 'Tropical Glass'],
+    ['sunset', 'Sunset Copper'],
+    ['lavender', 'Lavender'],
+    ['midnight', 'Midnight Blue'],
+    ['ivory', 'Ivory'],
+    ['liquid', 'Liquid Glass'],
+
     ['steel', 'Metallic Blue'], ['retro', 'Retro Blue'], ['green', 'Green'], ['compact', 'Compact'],
 ];
+const nativeDesktop = desktop;
+const web = location.pathname === '/web/';
+const embedded = web && window.parent !== window && new URLSearchParams(location.search).get('embed') === '1';
+const widePanel = matchMedia('(min-width: 704px) and (min-height: 548px)');
+const themeKey = web ? (desktop ? 'odigo-desktop-theme' : 'odigo-web-theme') : 'odigo-mobile-theme';
+const defaultTheme = web ? (desktop ? 'ocean' : 'liquid') : 'steel';
+function savedTheme() {
+    const value = localStorage.getItem(themeKey) ?? (embedded ? null : localStorage.getItem('odigo-mobile-theme'));
+    return value && themes.some(([key]) => key === value) ? value : defaultTheme;
+}
+function applyTheme(theme: string) {
+    document.documentElement.dataset.odigoTheme = theme;
+    if (embedded) parent.postMessage({type: 'odigo-accent', accent: getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()}, location.origin);
+}
+if (embedded) document.documentElement.classList.add('embedded');
+applyTheme(savedTheme());
 const mobileFilters = Object.entries(filterLabels).filter(([key]) => key !== 'site');
 const searchFilters = mobileFilters.filter(([key]) => key !== 'status');
 const channelIcons: Record<string, string> = { Muzika: '♫', Internet: '⌨', Igre: '♟', 'Druženje': '♧' };
@@ -146,6 +173,19 @@ function useLive(api: Request) {
 
 function App({ account, updateAccount, signOut, restoreSession }: { account: Account;
     updateAccount: (profile: Account) => void; signOut: () => void; restoreSession: () => void }) {
+    const [wide, setWide] = useState(widePanel.matches);
+    const desktop = embedded ? wide : nativeDesktop;
+    useEffect(() => {
+        if (!embedded) return;
+        const resize = () => setWide(widePanel.matches);
+        widePanel.addEventListener('change', resize);
+        return () => widePanel.removeEventListener('change', resize);
+    }, []);
+    useEffect(() => {
+        if (!embedded) return;
+        document.documentElement.classList.toggle('desktop', wide);
+        return () => document.documentElement.classList.remove('desktop');
+    }, [wide]);
     const token = account.token;
     const api = useCallback<Request>(async (endpoint, data, signal) => {
         try { return await request(endpoint, data, token, signal); }
@@ -166,10 +206,7 @@ function App({ account, updateAccount, signOut, restoreSession }: { account: Acc
     const [editingGroupId, setEditingGroupId] = useState<string>();
     const [groupName, setGroupName] = useState('');
     const [confirmGroupDelete, setConfirmGroupDelete] = useState(false);
-    const [theme, setTheme] = useState(() => {
-        const saved = localStorage.getItem('odigo-mobile-theme') ?? 'steel';
-        return themes.some(([key]) => key === saved) ? saved : 'steel';
-    });
+    const [theme, setTheme] = useState(savedTheme);
     const [draft, setDraft] = useState<Criteria>({});
     const [selectedTopics, setSelectedTopics] = useState<string[]>(() => discoveryPreferences(account.id).topics);
     const [draftTopics, setDraftTopics] = useState<string[]>([]);
@@ -229,9 +266,8 @@ function App({ account, updateAccount, signOut, restoreSession }: { account: Acc
         localStorage.setItem('odigo-discovery:' + account.id, JSON.stringify({ criteria, topics: selectedTopics }));
     }, [account.id, criteria, selectedTopics]);
     useEffect(() => {
-        document.documentElement.dataset.odigoTheme = theme;
-        localStorage.setItem('odigo-mobile-theme', theme);
-        return () => { delete document.documentElement.dataset.odigoTheme; };
+        applyTheme(theme);
+        localStorage.setItem(themeKey, theme);
     }, [theme]);
     useEffect(() => {
         request<Record<string, { version: string; channel: string; build: number }>>('version').then(setVersionInfo).catch(() => {});
@@ -773,7 +809,48 @@ function App({ account, updateAccount, signOut, restoreSession }: { account: Acc
     </main>;
 }
 
+const samples: Person[] = ['Lana','Milan','Iva','Nikola','Alex','Orion'].map((name,i) => ({
+    id:'sample-'+i, name, avatar_id:[1,2,7,6,9,11][i], status:'Dostupan', topic:topics[i%topics.length],
+}));
+function Preview({signIn}: {signIn: () => void}) {
+    const [theme, setTheme] = useState(savedTheme);
+    const [topic, setTopic] = useState('');
+    const [scanning, scan] = useState(false);
+    const [offset, move] = useState(0);
+    useEffect(() => {
+        if (!scanning) return;
+        const timer = setTimeout(() => { move(i => (i+1)%samples.length); scan(false); },1350);
+        return () => clearTimeout(timer);
+    }, [scanning]);
+    const people = [...samples.slice(offset), ...samples.slice(0, offset)].filter(p => !topic || p.topic === topic);
+    return <main className="preview">
+        <header><Brand/><span>Live demo</span>
+            <Select aria="Theme" options={themes.slice(0,10)} value={theme} onChange={v => {
+                setTheme(v); applyTheme(v); localStorage.setItem(themeKey,v);
+            }}/>
+            <button onClick={signIn}>Sign in</button>
+        </header>
+        <aside>
+            <button onClick={signIn}><Avatar person={samples[4]} size={36}/>Guest</button>
+            {nav.map(([name,icon]) => <button key={name} onClick={name === 'Discover' ? () => scan(true) : signIn}>
+                <Icon name={icon} size={18}/>{name}</button>)}
+        </aside>
+        <section>
+            <Select aria="Demo topic" value={topic} any="All Topics" options={topics.map(t => [t,label(t)])} onChange={setTopic}/>
+            <RadarFace compact people={scanning ? [] : people} scanning={scanning} select={signIn}/>
+            <button className="go" disabled={scanning} onClick={() => scan(true)}>GO →</button>
+        </section>
+        <article><strong>Active Chats</strong>
+            {samples.slice(0,3).map((p,i) => <button key={p.id} onClick={signIn}>
+                <Avatar person={p} size={32}/><span>{p.name}<small>{['Hey, are you on Radar?', 'Check this out!', 'Back in 5 min'][i]}</small></span>
+            </button>)}
+        </article>
+        <footer>Demo profiles · <button onClick={signIn}>Sign in or create an account →</button></footer>
+    </main>;
+}
+
 function Root() {
+    const [preview, setPreview] = useState(embedded);
     const [account, setAccount] = useState<Account | null>(null);
     const [restoring, setRestoring] = useState(true);
     const [restoreError, setRestoreError] = useState(false);
@@ -798,12 +875,22 @@ function Root() {
         });
         return () => controller.abort();
     }, [restoring, signOut]);
+    useEffect(() => {
+        if (!embedded) return;
+        function open(event: MessageEvent) {
+            if (event.source === parent && event.origin === location.origin && event.data === 'odigo-open') setPreview(false);
+        }
+        window.addEventListener('message', open);
+        parent.postMessage({ type:'odigo-state', signedIn:!!account }, location.origin);
+        return () => window.removeEventListener('message', open);
+    }, [!!account]);
     if (restoring) return <div className="shell login"><Brand /><p role="status">Connecting…</p></div>;
     if (restoreError) return <div className="shell login"><Brand /><p role="alert">Could not connect.</p>
         <button className="metal-button" onClick={() => { setRestoreError(false); setRestoring(true); }}>Retry</button>
         <button className="text-button" onClick={() => { signOut(); setRestoreError(false); }}>Use a different account</button></div>;
     return account ? <App account={account} updateAccount={setAccount} signOut={signOut} restoreSession={restoreSession} />
-        : <Login enter={enter} />;
+        : preview ? <Preview signIn={() => setPreview(false)}/>
+        : <>{embedded && <button className="demo-back" onClick={() => setPreview(true)}>← Demo</button>}<Login enter={enter} /></>;
 }
-startOdigoSound();
+if (!embedded) startOdigoSound();
 createRoot(document.getElementById('root')!).render(<Root />);

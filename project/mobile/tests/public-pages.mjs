@@ -32,6 +32,47 @@ try {
             assert.equal(await page.locator('details:visible').count(),13);
         }
     }
+    const frame = page.frameLocator('#messenger iframe');
+    await frame.locator('.preview').waitFor();
+    const picker = frame.getByLabel('Theme',{exact:true});
+    assert.equal(await picker.inputValue(),'liquid');
+    assert.equal(await picker.locator('option').count(),10);
+    const palettes = new Set();
+    for (let index=0; index<10; index++) {
+        await picker.selectOption({index});
+        palettes.add(await frame.locator('.preview').evaluate(el=>getComputedStyle(el).backgroundImage));
+    }
+    assert.equal(palettes.size,10);
+    for (const width of [320,390,768,1131,1440]) {
+        await page.setViewportSize({width,height:860});
+        await frame.locator('.preview').waitFor();
+        assert.ok(await frame.locator('html').evaluate(el=>el.scrollWidth<=el.clientWidth+1),'Demo overflow '+width);
+        const box=await frame.locator('.radar-face').boundingBox();
+        assert.ok(box.width>200 && Math.abs(box.height-box.width)<2,'Round demo radar '+width);
+    }
+    await frame.locator('.go').click();
+    await frame.locator('.radar-face.scanning').waitFor();
+    await frame.locator('.radar-person').first().waitFor();
+    await page.locator('.pitch .launch').click();
+    await frame.getByText('Create an account',{exact:true}).click();
+    await frame.getByLabel('Display name').fill('Odigo Test');
+    await frame.getByLabel('Email').fill('landing@example.test');
+    await frame.getByLabel('Password').fill('StudioTest-1234');
+    await frame.getByRole('button',{name:'Create Account',exact:true}).click();
+    await frame.locator('.shell .rail').waitFor();
+    await frame.locator('.go').click();
+    await frame.locator('.radar-face.scanning').waitFor();
+    await frame.locator('.radar-face:not(.scanning)').waitFor();
+    await frame.getByLabel('Desktop theme',{exact:true}).selectOption('aurora');
+    await page.setViewportSize({width:390,height:820});
+    await frame.locator('.navigation').waitFor();
+    await page.setViewportSize({width:1440,height:860});
+    await frame.locator('.shell .rail').waitFor();
+    assert.equal(await frame.getByLabel('Desktop theme',{exact:true}).inputValue(),'aurora');
+    await page.reload();
+    await frame.locator('.rail').waitFor();
+    assert.equal(await frame.getByLabel('Desktop theme',{exact:true}).inputValue(),'aurora');
+    console.log('PASS 10 skins, responsive embedded demo, registration, scan, resize and restore');
     assert.deepEqual(errors,[]);
     console.log('PASS public pages');
 } finally { await browser.close(); await server.close(); }
