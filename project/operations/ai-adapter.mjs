@@ -4,7 +4,7 @@ import { request as https } from 'node:https';
 import { BlockList, isIPv4 } from 'node:net';
 import { resolveCredential } from './ai-credentials.mjs';
 
-export const modelPattern = /^[a-z\d][a-z\d._:/-]{0,149}$/i;
+export const modelPattern = /^(?=.{1,150}$)~?[a-z\d][a-z\d._:/-]*$/i;
 const blocked = new BlockList();
 for (const [address, bits] of [
     ['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8],
@@ -82,10 +82,10 @@ export function estimateCost(provider, input, output) {
 
 export function providerAdapter(provider) {
     if (provider.adapter_type !== 'openai_compatible') throw new Error('Unsupported provider adapter.');
-    async function call(path, payload, normalize) {
+    async function call(path, payload, normalize, timeoutMs = provider.timeout_ms) {
         const start = performance.now();
         const abort = new AbortController();
-        const timeout = setTimeout(() => abort.abort(), provider.timeout_ms);
+        const timeout = setTimeout(() => abort.abort(), timeoutMs);
         let http_status = null;
         let dispatched = false;
         const finish = data => ({ provider: provider.name, http_status, latency_ms: Math.round(performance.now() - start), ...data });
@@ -157,17 +157,39 @@ export function providerAdapter(provider) {
             clearTimeout(timeout);
         }
     }
-    function listModels() {
+    function listModels(timeoutMs) {
         return call('/models', null, data => {
-            if (!Array.isArray(data?.data) || !data.data.every(item => typeof item?.id === 'string' && modelPattern.test(item.id))) {
-                throw new Error('Invalid model list.');
+            if (!Array.isArray(data?.data)) throw new Error('Invalid model list.');
+            const models = data.data.map(item => item?.id)
+                .filter(id => typeof id === 'string' && modelPattern.test(id));
+            if (data.data.length && !models.length) throw new Error('Invalid model list.');
+            return { models: [...new Set(models)].slice(0, 2000), auth_status: 'unverified' };
+        }, timeoutMs);
+    }
+    async function checkConnection() {
+        if (provider.base_url !== 'https://openrouter.ai/api/v1') {
+            const result = await listModels();
+            if (result.ok && provider.credential_mode === 'none') result.auth_status = 'not_required';
+            return result;
+        }
+        const start = performance.now();
+        // OpenRouter's catalog is public: only /key verifies the saved credential.
+        const auth = await call('/key', null, data => {
+            if (data?.data === null || typeof data?.data !== 'object' || Array.isArray(data.data)) {
+                throw new Error('Invalid OpenRouter authentication response.');
             }
-            return { models: [...new Set(data.data.map(item => item.id))].slice(0, 2000) };
+            return {};
         });
+        if (!auth.ok) return auth;
+        const remaining = provider.timeout_ms - Math.round(performance.now() - start);
+        if (remaining <= 0) return { ...auth, ok: false, http_status: null,
+            error_code: 'provider_timeout', error: 'Provider request timed out.' };
+        const catalog = await listModels(remaining);
+        return { ...catalog, auth_status: auth.auth_status, latency_ms: Math.round(performance.now() - start) };
     }
     return {
         listModels,
-        checkConnection: listModels,
+        checkConnection,
         generateResponse({ model, messages, temperature, maximum_output_tokens }) {
             if (typeof model !== 'string' || !modelPattern.test(model)) throw new Error('Invalid model.');
             return call('/chat/completions', { model, messages, temperature, max_tokens: maximum_output_tokens, stream: false }, data => {
