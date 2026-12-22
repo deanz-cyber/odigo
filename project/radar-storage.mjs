@@ -6,13 +6,14 @@ import { dirname, join, resolve } from 'node:path';
 import { filters, finderVisibility, normalizePresenceStatus, offlineStatus, presenceStatuses } from './radar-filters.mjs';
 import { maxAvatarId } from './radar-avatars.mjs';
 import { openOperations, operationsSchema, releasesSchema } from './operations/admin.mjs';
+import { accountTypeColumn, migrateBotAccounts } from './operations/bots.mjs';
 import { migrateLegacyUsers } from './radar-user-migration.mjs';
 
 export const profileFields = ['id', 'name', 'topic', 'avatar_id', 'visibility', ...Object.keys(filters)];
 const editableFields = new Set(profileFields.filter(field => field !== 'id' && field !== 'name'));
 const profileProjection = profileFields.join(', ');
 const activeSessionOwners = 'SELECT owner_id FROM sessions WHERE last_used >= ?';
-const schemaVersion = 6;
+const schemaVersion = 7;
 const validChannels = ['stable', 'beta', 'dev'];
 const validPlatforms = ['desktop', 'android', 'web', 'server', 'api'];
 const validArchitectures = ['x64', 'arm64', 'universal', 'all'];
@@ -75,8 +76,7 @@ const schema = `
         password_hash TEXT,
         created_at INTEGER NOT NULL,
         disabled INTEGER NOT NULL DEFAULT 0 CHECK (disabled IN (0,1)),
-        ${accountFlag('is_demo')},
-        ${accountFlag('ai_enabled')}
+        ${accountTypeColumn}
     ) STRICT;
     ${profileTable('profiles')}
     CREATE INDEX IF NOT EXISTS profiles_presence ON profiles(last_seen);
@@ -302,9 +302,10 @@ export function openRadarStore(filename = databasePath(), { requireExisting = fa
         `);
         db.exec(operationsSchema);
         if (version > 0 && version < 4) db.exec(releasesSchema);
-        const migration = version > 0 && version < schemaVersion
+        const migration = version > 0 && version < 6
             ? migrateLegacyUsers(db, messageTable('messages_next'), messageIndexes, accountFlag)
             : null;
+        if (version < 7) migrateBotAccounts(db, version);
         if (version !== schemaVersion) db.exec(`PRAGMA user_version = ${schemaVersion}`);
         db.exec('COMMIT; PRAGMA foreign_keys = ON;');
         if (migration) console.info('User migration:', JSON.stringify(migration));
@@ -329,7 +330,14 @@ export function openRadarStore(filename = databasePath(), { requireExisting = fa
     const bumpPresence = db.prepare(`INSERT INTO changes (owner_id, revision)
         SELECT id, 1 FROM profiles WHERE id = ? OR id IN (${activeSessionOwners})
         ON CONFLICT(owner_id) DO UPDATE SET revision = revision + 1`);
-    const operations = openOperations(db, transaction, bumpPresence);
+    function createAccount({ id, email = null, name, gender = '', passwordHash = null }) {
+        const inserted = db.prepare(`INSERT INTO accounts (id, email, password_hash, created_at) VALUES (?, ?, ?, ?)
+            ON CONFLICT(email) DO NOTHING`).run(id, email, passwordHash, Date.now());
+        if (!inserted.changes) return false;
+        db.prepare('INSERT INTO profiles (id, name, gender) VALUES (?, ?, ?)').run(id, name, gender);
+        return true;
+    }
+    const operations = openOperations(db, transaction, bumpPresence, createAccount);
     const sessionIdle = () => operations.settings().values.sessionIdleMinutes * 60_000;
     const listGroups = owner => db.prepare(`SELECT g.id, g.name, m.peer_id
         FROM mobile_contact_groups g LEFT JOIN mobile_contact_group_members m
@@ -355,11 +363,7 @@ export function openRadarStore(filename = databasePath(), { requireExisting = fa
             'UPDATE accounts SET password_hash = ? WHERE id = ? AND password_hash = ?').run(hash, id, previous),
         register({ id, email, name, gender = '', passwordHash }) {
             return transaction(() => {
-                const inserted = db.prepare(`INSERT INTO accounts (id, email, password_hash, created_at) VALUES (?, ?, ?, ?)
-                    ON CONFLICT(email) DO NOTHING`).run(id, email, passwordHash, Date.now());
-                if (!inserted.changes) return null;
-                db.prepare('INSERT INTO profiles (id, name, gender) VALUES (?, ?, ?)').run(id, name, gender);
-                return profile.get(id);
+                return createAccount({ id, email, name, gender, passwordHash }) ? profile.get(id) : null;
             });
         },
         countAttempt(key, max, windowMs) {
@@ -414,14 +418,16 @@ export function openRadarStore(filename = databasePath(), { requireExisting = fa
                 .run(now, id, now - operations.settings().values.presenceWriteSeconds * 1000);
         },
         activePeople() {
-            return db.prepare(`SELECT ${profileProjection}, demo FROM profiles
-                JOIN (SELECT id AS account_id, is_demo AS demo FROM accounts WHERE disabled = 0) a ON a.account_id = profiles.id
-                WHERE id IN (${activeSessionOwners})
-                    AND status <> ? AND visibility = ? ORDER BY name,id`)
+            return db.prepare(`SELECT ${profileFields.map(key => 'p.' + key).join(', ')}, a.account_type,
+                CASE WHEN a.account_type = 'bot' THEN b.custom_attributes END AS bot_attributes
+                FROM profiles p JOIN accounts a ON a.id = p.id AND a.disabled = 0
+                LEFT JOIN odigo_bot_profiles b ON b.account_id = a.id
+                WHERE p.id IN (${activeSessionOwners})
+                    AND p.status <> ? AND p.visibility = ? ORDER BY p.name,p.id`)
                 .all(Date.now() - sessionIdle(), offlineStatus, finderVisibility.visible);
         },
         contacts(owner) {
-            return db.prepare(`SELECT p.id, p.name, p.avatar_id,
+            return db.prepare(`SELECT p.id, p.name, p.avatar_id, a.account_type,
                 CASE WHEN p.id IN (${activeSessionOwners}) AND p.visibility = ? THEN p.status ELSE ? END AS status
                 FROM mobile_contacts AS c JOIN profiles AS p ON p.id = c.peer_id
                 JOIN accounts AS a ON a.id = p.id WHERE c.owner_id = ? AND a.disabled = 0
@@ -543,7 +549,7 @@ export function openRadarStore(filename = databasePath(), { requireExisting = fa
         revision: owner => db.prepare('SELECT revision FROM changes WHERE owner_id = ?').get(owner)?.revision ?? 0,
         importSnapshot(snapshot) {
             const groups = [
-                ['accounts', ['id', 'email', 'password_hash', 'created_at', 'disabled', 'is_demo', 'ai_enabled']],
+                ['accounts', ['id', 'email', 'password_hash', 'created_at', 'disabled']],
                 ['profiles', profileFields],
                 ['messages', ['id', 'sender_id', 'recipient_id', 'body', 'created_at', 'client_request_id']],
                 ['archives', ['owner_id', 'peer_id', 'archived_at']],
@@ -565,10 +571,14 @@ export function openRadarStore(filename = databasePath(), { requireExisting = fa
                         }
                         if (table === 'accounts') {
                             values.disabled = Number(row.disabled ?? false);
-                            values.is_demo = Number(row.is_demo ?? false);
-                            values.ai_enabled = Number(row.ai_enabled ?? false);
                         }
                         insert.run(...columns.map(column => values[column] ?? null));
+                    }
+                }
+                const markBot = db.prepare("UPDATE accounts SET account_type = 'bot' WHERE id = ?");
+                for (const account of snapshot.accounts) {
+                    if (account.account_type === 'bot' || (account.account_type == null && [true, 1].includes(account.is_demo))) {
+                        markBot.run(account.id);
                     }
                 }
                 if (db.prepare('PRAGMA foreign_key_check').get()) throw new Error('Uvoz ne prolazi proveru veza između podataka.');

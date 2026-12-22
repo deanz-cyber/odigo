@@ -4,6 +4,7 @@ import { maxAvatarId } from '../radar-avatars.mjs';
 import { mobileMoods, mobileIntentions } from '../radar-mobile-options.mjs';
 import { hashPassword, normalizeEmail } from '../radar-auth.mjs';
 import { notifyAndroidRelease } from './firebase-push.mjs';
+import { openBots } from './bots.mjs';
 import { openReleases } from './releases.mjs';
 
 const definitions = {
@@ -119,6 +120,8 @@ export const endpointPolicies = {
     'GET /api/admin/users': [],
     'PATCH /api/admin/users': [],
     'POST /api/admin/impersonate': [],
+    'GET /api/admin/bots': [],
+    'POST /api/admin/bots': [],
     'GET /api/admin/settings': [],
     'PUT /api/admin/settings': [],
     'GET /api/admin/audit': [],
@@ -139,7 +142,7 @@ export const endpointPolicies = {
 };
 const memberSelect = `
     SELECT a.id, a.email, p.name, a.created_at AS createdAt,
-    a.disabled, a.is_demo, a.ai_enabled, coalesce(r.role, 'member') AS role
+    a.disabled, a.account_type, coalesce(r.role, 'member') AS role
     FROM accounts a JOIN profiles p ON p.id = a.id
     LEFT JOIN odigo_admin_roles r ON r.account_id = a.id
 `;
@@ -164,7 +167,18 @@ function usable(key, value) {
     }
 }
 
-export function openOperations(db, transaction, bumpPresence) {
+function validProfile(profile) {
+    return profile && typeof profile === 'object' && !Array.isArray(profile) &&
+    Object.entries(profile).every(([field, value]) => {
+        if (field === 'name') return typeof value === 'string' && Boolean(value.trim()) && value.trim().length <= 32 && !value.includes('\0');
+        if (field === 'email') return value === null || (typeof value === 'string' && value.length <= 254 &&
+            /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizeEmail(value)));
+        if (field === 'avatar_id') return value === null || (Number.isInteger(value) && value >= 1 && value <= maxAvatarId);
+        return Object.hasOwn(profileOptions, field) && profileOptions[field].values.includes(value);
+    });
+}
+
+export function openOperations(db, transaction, bumpPresence, createAccount) {
     const selectSettings = db.prepare('SELECT values_json, revision FROM odigo_settings WHERE id = 1');
     const findRole = db.prepare(`SELECT coalesce(r.role, 'member') AS role FROM accounts a
         LEFT JOIN odigo_admin_roles r ON r.account_id = a.id WHERE a.id = ? AND a.disabled = 0`);
@@ -191,14 +205,18 @@ export function openOperations(db, transaction, bumpPresence) {
 
     const releases = openReleases(db, transaction, { settings, role, record });
 
+    const bots = openBots(db, transaction, { role, record, createAccount, revokeSessions, validProfile, profileOptions, maxAvatarId,
+        notifyPresence: id => bumpPresence.run(id, Date.now() - settings().values.sessionIdleMinutes * 60_000),
+    });
     return {
         settings,
         role,
+        ...bots,
         ...releases,
         bootstrap(email) {
             return transaction(() => {
                 if (db.prepare("SELECT 1 FROM odigo_admin_roles WHERE role='admin'").get()) return null;
-                const account = db.prepare('SELECT id FROM accounts WHERE email = ? AND disabled = 0').get(email);
+                const account = db.prepare("SELECT id FROM accounts WHERE email = ? AND disabled = 0 AND account_type = 'human'").get(email);
                 if (!account) return null;
                 changeRole.run(account.id, 'admin');
                 revokeSessions(account.id);
@@ -259,17 +277,10 @@ export function openOperations(db, transaction, bumpPresence) {
                 return { status: 200, data: { token } };
             });
         },
-        async updateUser(actor, { id, disabled, role: nextRole, revoke, is_demo, ai_enabled, profile, password }) {
-            const edit = profile !== undefined || is_demo !== undefined || ai_enabled !== undefined || password !== undefined;
-            if ([is_demo, ai_enabled].some(value => value !== undefined && typeof value !== 'boolean')) return { status: 400 };
-            if (profile !== undefined && (!profile || typeof profile !== 'object' || Array.isArray(profile) ||
-                Object.entries(profile).some(([field, value]) => {
-                    if (field === 'name') return typeof value !== 'string' || !value.trim() || value.trim().length > 32 || value.includes('\0');
-                    if (field === 'email') return value !== null && (typeof value !== 'string' || value.length > 254 ||
-                        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizeEmail(value)));
-                    if (field === 'avatar_id') return value !== null && (!Number.isInteger(value) || value < 1 || value > maxAvatarId);
-                    return !Object.hasOwn(profileOptions, field) || !profileOptions[field].values.includes(value);
-                }))) return { status: 400 };
+        async updateUser(actor, { id, disabled, role: nextRole, revoke, account_type, profile, password }) {
+            const edit = profile !== undefined || account_type !== undefined || password !== undefined;
+            if (account_type !== undefined && !['human', 'bot'].includes(account_type)) return { status: 400 };
+            if (profile !== undefined && !validProfile(profile)) return { status: 400 };
             if (typeof id !== 'string' || (id === actor && (disabled !== undefined || nextRole !== undefined || revoke))
                 || (disabled !== undefined && typeof disabled !== 'boolean')
                 || (nextRole !== undefined && !roles.includes(nextRole))
@@ -290,6 +301,10 @@ export function openOperations(db, transaction, bumpPresence) {
                 if (!target) return { status: 404 };
                 if (actorRole !== 'admin' && (actorRole !== 'operator' || target.role !== 'member' || nextRole !== undefined || edit)) {
                     return { status: 403 };
+                }
+                if (((account_type ?? target.account_type) === 'bot' && (nextRole ?? target.role) !== 'member') ||
+                    (account_type === 'bot' && target.role !== 'member')) {
+                    return { status: 409, data: { error: 'Bot accounts cannot have administration roles.' } };
                 }
                 if (target.role === 'admin') {
                     const other = db.prepare(`SELECT 1 FROM odigo_admin_roles r JOIN accounts a ON a.id=r.account_id
@@ -312,8 +327,9 @@ export function openOperations(db, transaction, bumpPresence) {
                     const keys = Object.keys(fields);
                     if (keys.length) db.prepare(`UPDATE profiles SET ${keys.map(key => key + ' = ?').join(', ')} WHERE id = ?`)
                         .run(...Object.values(fields), id);
-                    db.prepare(`UPDATE accounts SET is_demo = ?, ai_enabled = ? WHERE id = ?`)
-                        .run(Number(is_demo ?? target.is_demo), Number(ai_enabled ?? target.ai_enabled), id);
+                    if (account_type !== undefined && account_type !== target.account_type) {
+                        db.prepare('UPDATE accounts SET account_type = ? WHERE id = ?').run(account_type, id);
+                    }
                     if (passwordHash) db.prepare('UPDATE accounts SET password_hash = ? WHERE id = ?').run(passwordHash, id);
                 }
                 if (disabled !== undefined) db.prepare('UPDATE accounts SET disabled=? WHERE id=?').run(Number(disabled), id);
@@ -331,7 +347,7 @@ export function openOperations(db, transaction, bumpPresence) {
                     after: { disabled: Boolean(after.disabled), role: after.role },
                     revoke: Boolean(revoke),
                     profileFields: Object.keys(profile ?? {}),
-                    is_demo, ai_enabled,
+                    account_type,
                     passwordChanged: passwordHash ? true : undefined,
                 }));
                 return { status: 200, data: after };
@@ -353,7 +369,7 @@ export async function serveAdmin({ request, response, url, operations, actor, se
     if (!role || role === 'member') return send(response, 403, { error: 'Administrator access required.' });
     const key = request.method + ' ' + url.pathname;
     const adminOnly = new Set(['GET /api/admin/settings', 'PUT /api/admin/settings', 'GET /api/admin/audit',
-        'POST /api/admin/impersonate', 'GET /api/admin/releases/id', 'GET /api/admin/releases', 'POST /api/admin/releases',
+        'POST /api/admin/impersonate', 'GET /api/admin/bots', 'POST /api/admin/bots', 'GET /api/admin/releases/id', 'GET /api/admin/releases', 'POST /api/admin/releases',
         'PATCH /api/admin/releases', 'POST /api/admin/releases/publish', 'POST /api/admin/releases/withdraw',
         'POST /api/admin/releases/deprecate', 'DELETE /api/admin/releases',
         'POST /api/admin/releases/packages', 'DELETE /api/admin/releases/packages',
@@ -372,6 +388,16 @@ export async function serveAdmin({ request, response, url, operations, actor, se
             }
             return send(response, 200, operations.users(url.searchParams.get('q')?.slice(0, 254) ?? '',
                 url.searchParams.get('after')?.slice(0, 36) ?? ''));
+        case 'GET /api/admin/bots': {
+            const query = url.searchParams;
+            const flag = name => ['0', '1'].includes(query.get(name)) ? Number(query.get(name)) : null;
+            result = operations.bots({ id: query.get('id')?.slice(0, 36), search: query.get('q')?.slice(0, 254) ?? '',
+                after: query.get('after')?.slice(0, 36) ?? '', archived: flag('archived'), ai: flag('ai') });
+            break;
+        }
+        case 'POST /api/admin/bots':
+            result = operations.botAction(actor, await jsonBody(request, 128 * 1024));
+            break;
         case 'POST /api/admin/impersonate': {
             const body = await jsonBody(request);
             result = operations.impersonate(actor, body?.id, createImpersonationSession);

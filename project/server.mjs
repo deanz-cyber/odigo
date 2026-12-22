@@ -40,6 +40,7 @@ const staticFiles = {
 
     '/admin/': ['operations/admin.html', 'text/html; charset=utf-8'],
     '/operations/landing.js': ['operations/landing.js', 'text/javascript; charset=utf-8'],
+    '/operations/bot-panel.js': ['operations/bot-panel.js', 'text/javascript; charset=utf-8'],
     '/operations/panel.js': ['operations/panel.js', 'text/javascript; charset=utf-8'],
     '/operations/site.css': ['operations/site.css', 'text/css; charset=utf-8'],
     '/mobile/': ['mobile/dist/index.html', 'text/html; charset=utf-8'],
@@ -95,8 +96,10 @@ function setRememberedLogin(response, url, previous, owner) {
     response.setHeader('Set-Cookie', `odigo_remember=${token}; Max-Age=${owner ? rememberedLoginMaxAge : 0}; Path=/api; HttpOnly; SameSite=Strict${secure}`);
 }
 
-function publicProfile({ id, name, mood, site, topic, status, gender, avatar_id = null, demo }) {
-    return { id, name, mood, site, topic, status, gender, avatar_id, demo: Boolean(demo) };
+function publicProfile({ id, name, mood, site, topic, status, gender, avatar_id = null, account_type = 'human', bot_attributes }) {
+    const publicAttributes = bot_attributes ? JSON.parse(bot_attributes).filter(attribute => attribute.visibility === 'public') : [];
+    return { id, name, mood, site, topic, status, gender, avatar_id, account_type, demo: account_type === 'bot',
+        ...(publicAttributes.length ? { attributes: publicAttributes } : {}) };
 }
 
 function readMessages(owner, before, peer) {
@@ -117,12 +120,12 @@ function validPeer(peer, owner) {
     return typeof peer === 'string' && peer !== owner && uuid.test(peer);
 }
 
-async function jsonBody(request) {
+async function jsonBody(request, limit = 8192) {
     const chunks = [];
     let size = 0;
     for await (const chunk of request) {
         size += chunk.length;
-        if (size > 8192) throw new Error('Prevelik zahtev.');
+        if (size > limit) throw new Error('Prevelik zahtev.');
         chunks.push(chunk);
     }
     const value = JSON.parse(Buffer.concat(chunks).toString());
@@ -482,7 +485,7 @@ async function handleRequest(request, response, publicOrigin) {
             const criteria = Object.entries(filters).filter(([key, [, , options]]) =>
                 options.includes(data[key]) || mobileOptions[key]?.includes(data[key]));
             const matches = store().activePeople().filter(person => person.id !== session.id &&
-                (data.includeDemo !== false || !person.demo) &&
+                (data.includeDemo !== false || person.account_type !== 'bot') &&
                 (!requestedTopics.length || requestedTopics.includes(person.topic)) &&
                 criteria.every(([key]) => person[key] === data[key]));
             return send(response, 200, matches.map(publicProfile));

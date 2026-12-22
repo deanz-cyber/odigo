@@ -1,3 +1,5 @@
+import { createBotView } from './bot-panel.js';
+
 const byId = id => document.getElementById(id);
 const login = byId('login');
 const dashboard = byId('dashboard');
@@ -109,7 +111,7 @@ async function users(version) {
     query.placeholder = 'Name or email';
     const submit = element('button', 'Search');
     form.append(query, submit);
-    const { wrap, body } = table(['Name', 'Email', 'Role', 'Status', 'Actions']);
+    const { wrap, body } = table(['Name', 'Email', 'Type', 'Role', 'Status', 'Actions']);
     const title = element('h2', 'Account details');
     title.id = 'account-details-title';
     const fields = element('dl');
@@ -133,7 +135,7 @@ async function users(version) {
         more.hidden = !cursor;
         previous.hidden = !after;
         body.replaceChildren();
-        if (!data.users.length) row(body, ['No accounts found.', '', '', '', '']);
+        if (!data.users.length) row(body, ['No accounts found.', '', '', '', '', '']);
         for (const user of data.users) {
             const actions = element('div');
             actions.className = 'actions';
@@ -153,8 +155,7 @@ async function users(version) {
                         Email: selected.email ?? '—',
                         Role: selected.role,
                         Status: selected.disabled ? 'Suspended' : 'Active',
-                        'Demo account': selected.is_demo ? 'Yes' : 'No',
-                        'AI enabled': selected.ai_enabled ? 'Yes' : 'No',
+                        Type: selected.account_type,
                         'Account ID': selected.id,
                         'Created at': new Date(selected.createdAt).toLocaleString(),
                     };
@@ -199,12 +200,15 @@ async function users(version) {
                         password.autocomplete = 'new-password';
                         password.maxLength = 128;
                         edit.append(element('label', 'New password (optional)', password));
-                        const flags = { is_demo: element('input'), ai_enabled: element('input') };
-                        for (const [key, control] of Object.entries(flags)) {
-                            control.type = 'checkbox';
-                            control.checked = Boolean(selected[key]);
-                            edit.append(element('label', key === 'is_demo' ? 'Demo account' : 'AI enabled', control));
+                        const type = element('select');
+                        for (const value of ['human', 'bot']) {
+                            const option = element('option', value);
+                            option.value = value;
+                            option.disabled = value === 'bot' && selected.role !== 'member';
+                            type.append(option);
                         }
+                        type.value = selected.account_type;
+                        edit.append(element('label', 'Account type', type));
                         const error = element('p');
                         error.setAttribute('role', 'alert');
                         const save = element('button', 'Save profile');
@@ -220,9 +224,7 @@ async function users(version) {
                             }
                             const patch = Object.keys(profile).length ? { profile } : {};
                             if (password.value) patch.password = password.value;
-                            for (const [key, control] of Object.entries(flags)) {
-                                if (control.checked !== Boolean(selected[key])) patch[key] = control.checked;
-                            }
+                            if (type.value !== selected.account_type) patch.account_type = type.value;
                             if (!Object.keys(patch).length) return details.close();
                             save.disabled = true;
                             error.textContent = '';
@@ -242,19 +244,7 @@ async function users(version) {
             });
             actions.append(link);
             if (account.role === 'admin' && !user.disabled) {
-                actions.append(button('Sign in as user', async () => {
-                    const tab = window.open('', '_blank');
-                    if (!tab) throw new Error('Allow pop-ups to sign in as this account.');
-                    try {
-                        tab.opener = null;
-                        const session = await api('admin/impersonate', 'POST', { id: user.id });
-                        tab.sessionStorage.setItem('radar-session', session.token);
-                        tab.location.replace('/classic/?manual-login=1');
-                    } catch (error) {
-                        tab.close();
-                        throw error;
-                    }
-                }));
+                actions.append(button('Login as User', () => impersonate(user.id)));
             }
             async function change(details) {
                 await api('admin/users', 'PATCH', { id: user.id, ...details });
@@ -264,7 +254,7 @@ async function users(version) {
             if (user.id !== account.id && (account.role === 'admin' || user.role === 'member')) {
                 actions.append(button(user.disabled ? 'Enable' : 'Suspend', () => change({ disabled: !user.disabled })),
                     button('End sessions', () => change({ revoke: true })));
-                if (account.role === 'admin') {
+                if (account.role === 'admin' && user.account_type === 'human') {
                     const role = element('select');
                     role.setAttribute('aria-label', 'New role for ' + user.name);
                     for (const type of ['member', 'operator', 'admin']) {
@@ -276,7 +266,7 @@ async function users(version) {
                     actions.append(role, button('Set role', () => change({ role: role.value })));
                 }
             }
-            row(body, [user.name, user.email ?? '', user.role, user.disabled ? 'Suspended' : 'Active', actions]);
+            row(body, [user.name, user.email ?? '', user.account_type, user.role, user.disabled ? 'Suspended' : 'Active', actions]);
         }
     }
     form.addEventListener('submit', event => {
@@ -681,7 +671,22 @@ async function releases(version) {
     return [element('h2', 'Releases'), filterForm, actionsBar, wrap, paging];
 }
 
-const views = { overview, users, settings, api: endpoints, audit, releases };
+async function impersonate(id) {
+    const tab = window.open('', '_blank');
+    if (!tab) throw new Error('Allow pop-ups to sign in as this account.');
+    try {
+        tab.opener = null;
+        const session = await api('admin/impersonate', 'POST', { id });
+        tab.sessionStorage.setItem('radar-session', session.token);
+        tab.location.replace('/classic/?manual-login=1');
+    } catch (error) {
+        tab.close();
+        throw error;
+    }
+}
+
+const bots = createBotView({ element, button, api, table, row, impersonate, inform, run });
+const views = { overview, users, bots, settings, api: endpoints, audit, releases };
 async function show(view) {
     const version = ++renderVersion;
     active = view;

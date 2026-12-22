@@ -257,3 +257,12 @@ td pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
 .home.guide .android-card p { margin-bottom:14px }
 .home .guide-end .launch { flex-shrink:0 }
 .home footer.frame { column-gap:22px }
+
+.bot-editor { width: min(54rem, calc(100% - 2rem)); max-height: 88vh; overflow: auto; }
+.bot-editor nav { margin-bottom: 1rem; }
+.bot-editor .actions { margin-top: 1rem; }
+.bot-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: .75rem; }
+.bot-fields > div, .bot-fields > fieldset, .bot-fields > p, .bot-fields[aria-label="Prompt"] { grid-column: 1 / -1; }
+.bot-fields label, .bot-fields input:not([type="checkbox"]), .bot-fields select, .bot-fields textarea { min-width: 0; width: 100%; }
+.bot-fields fieldset { margin: .4rem 0; }
+.bot-fields textarea { resize: vertical; }
