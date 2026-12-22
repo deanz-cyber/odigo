@@ -7,13 +7,14 @@ import { filters, finderVisibility, normalizePresenceStatus, offlineStatus, pres
 import { maxAvatarId } from './radar-avatars.mjs';
 import { openOperations, operationsSchema, releasesSchema } from './operations/admin.mjs';
 import { accountTypeColumn, migrateBotAccounts } from './operations/bots.mjs';
+import { migrateAiProviders } from './operations/ai-providers.mjs';
 import { migrateLegacyUsers } from './radar-user-migration.mjs';
 
 export const profileFields = ['id', 'name', 'topic', 'avatar_id', 'visibility', ...Object.keys(filters)];
 const editableFields = new Set(profileFields.filter(field => field !== 'id' && field !== 'name'));
 const profileProjection = profileFields.join(', ');
 const activeSessionOwners = 'SELECT owner_id FROM sessions WHERE last_used >= ?';
-const schemaVersion = 7;
+const schemaVersion = 8;
 const validChannels = ['stable', 'beta', 'dev'];
 const validPlatforms = ['desktop', 'android', 'web', 'server', 'api'];
 const validArchitectures = ['x64', 'arm64', 'universal', 'all'];
@@ -306,6 +307,7 @@ export function openRadarStore(filename = databasePath(), { requireExisting = fa
             ? migrateLegacyUsers(db, messageTable('messages_next'), messageIndexes, accountFlag)
             : null;
         if (version < 7) migrateBotAccounts(db, version);
+        if (version < 8) migrateAiProviders(db);
         if (version !== schemaVersion) db.exec(`PRAGMA user_version = ${schemaVersion}`);
         db.exec('COMMIT; PRAGMA foreign_keys = ON;');
         if (migration) console.info('User migration:', JSON.stringify(migration));

@@ -40,6 +40,7 @@ const staticFiles = {
 
     '/admin/': ['operations/admin.html', 'text/html; charset=utf-8'],
     '/operations/landing.js': ['operations/landing.js', 'text/javascript; charset=utf-8'],
+    '/operations/ai-panel.js': ['operations/ai-panel.js', 'text/javascript; charset=utf-8'],
     '/operations/bot-panel.js': ['operations/bot-panel.js', 'text/javascript; charset=utf-8'],
     '/operations/panel.js': ['operations/panel.js', 'text/javascript; charset=utf-8'],
     '/operations/site.css': ['operations/site.css', 'text/css; charset=utf-8'],

@@ -14,7 +14,7 @@ export function createBotView({ element, button, api, table, row, impersonate, i
 
     function edit(dialog, record, metadata, refresh, initialTab = 'Identity') {
         const { fields, profileOptions, maxAvatarId, days, attributeLimit, attributeTypes,
-            visibilities, botPromptLimit } = metadata;
+            visibilities, botPromptLimit, providers } = metadata;
         const { profile, config } = record;
         const form = element('form');
         form.noValidate = true;
@@ -52,6 +52,7 @@ export function createBotView({ element, button, api, table, row, impersonate, i
                 control.value = value ?? '';
             }
             control.required = Boolean(required);
+            control.setAttribute('aria-label', label);
             section.append(element('label', label, control));
             return control;
         }
@@ -59,8 +60,14 @@ export function createBotView({ element, button, api, table, row, impersonate, i
         const configuration = {};
         function settings(tab, key) {
             const controls = Object.entries(fields[key]).map(([name, rule]) => {
+                const value = config[key][name];
+                if (rule.type === 'provider') {
+                    const options = [['', 'No override'], ...providers.map(provider => [provider.id, provider.name])];
+                    if (value && !options.some(([id]) => id === value)) options.push([value, 'Unavailable provider']);
+                    return [name, rule.type, field(section(tab), { ...rule, type: 'select', options }, value)];
+                }
                 const options = rule.options && [['', 'Not set'], ...choices(rule.options)];
-                return [name, rule.type, field(section(tab), { ...rule, options }, config[key][name])];
+                return [name, rule.type, field(section(tab), { ...rule, options }, value)];
             });
             configuration[key] = () => Object.fromEntries(controls
                 .filter(([, , control]) => control.value !== '')
@@ -81,6 +88,23 @@ export function createBotView({ element, button, api, table, row, impersonate, i
         settings('Communication', 'communication_settings');
         settings('Schedule', 'schedule_settings');
         settings('AI', 'ai_overrides');
+        const providerControl = section('AI').querySelector('select[aria-label="Provider override"]');
+        const modelControl = section('AI').querySelector('input[aria-label="Model override"]');
+        const suggestions = element('datalist');
+        suggestions.id = 'bot-ai-models';
+        modelControl.setAttribute('list', suggestions.id);
+        function updateModels() {
+            const selected = providers.find(provider => provider.id === (providerControl.value || metadata.defaultProviderId));
+            const values = new Set([selected?.default_model, ...(selected?.models ?? [])].filter(Boolean));
+            suggestions.replaceChildren(...[...values].map(value => {
+                const option = element('option');
+                option.value = value;
+                return option;
+            }));
+        }
+        providerControl.addEventListener('change', updateModels);
+        updateModels();
+        section('AI').append(suggestions);
 
         const ai = element('input');
         ai.type = 'checkbox';

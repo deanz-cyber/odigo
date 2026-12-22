@@ -1,3 +1,4 @@
+import { createAiViews } from './ai-panel.js';
 import { createBotView } from './bot-panel.js';
 
 const byId = id => document.getElementById(id);
@@ -686,14 +687,29 @@ async function impersonate(id) {
 }
 
 const bots = createBotView({ element, button, api, table, row, impersonate, inform, run });
-const views = { overview, users, bots, settings, api: endpoints, audit, releases };
+const aiViews = createAiViews({ element, button, api, table, row, inform, run });
+const views = { overview, users, bots, settings, api: endpoints, audit, releases,
+    providers: aiViews.providers, globalAi: version => aiViews.globalAi(() => version === renderVersion) };
+const aiNavigation = { bots: 'Bots', providers: 'Providers', globalAi: 'Global AI Settings' };
 async function show(view) {
     const version = ++renderVersion;
     active = view;
-    for (const control of buttons) control.setAttribute('aria-pressed', String(control.dataset.view === active));
+    for (const control of buttons) control.setAttribute('aria-pressed', String(control.dataset.view === active ||
+        (control.dataset.view === 'bots' && Object.hasOwn(aiNavigation, active))));
     content.replaceChildren(element('p', 'Loading…'));
     const nodes = await views[view](version);
-    if (version === renderVersion) content.replaceChildren(...nodes);
+    if (version !== renderVersion) return;
+    if (Object.hasOwn(aiNavigation, view)) {
+        const subnav = element('nav');
+        subnav.setAttribute('aria-label', 'AI administration');
+        for (const [key, label] of Object.entries(aiNavigation)) {
+            const control = button(label, () => show(key));
+            control.setAttribute('aria-pressed', String(view === key));
+            subnav.append(control);
+        }
+        nodes.unshift(subnav);
+    }
+    content.replaceChildren(...nodes);
 }
 
 async function openDashboard() {

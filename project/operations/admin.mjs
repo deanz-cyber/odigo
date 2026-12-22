@@ -4,6 +4,7 @@ import { maxAvatarId } from '../radar-avatars.mjs';
 import { mobileMoods, mobileIntentions } from '../radar-mobile-options.mjs';
 import { hashPassword, normalizeEmail } from '../radar-auth.mjs';
 import { notifyAndroidRelease } from './firebase-push.mjs';
+import { openAiProviders } from './ai-providers.mjs';
 import { openBots } from './bots.mjs';
 import { openReleases } from './releases.mjs';
 
@@ -122,6 +123,8 @@ export const endpointPolicies = {
     'POST /api/admin/impersonate': [],
     'GET /api/admin/bots': [],
     'POST /api/admin/bots': [],
+    'GET /api/admin/ai-providers': [],
+    'POST /api/admin/ai-providers': [],
     'GET /api/admin/settings': [],
     'PUT /api/admin/settings': [],
     'GET /api/admin/audit': [],
@@ -205,13 +208,15 @@ export function openOperations(db, transaction, bumpPresence, createAccount) {
 
     const releases = openReleases(db, transaction, { settings, role, record });
 
-    const bots = openBots(db, transaction, { role, record, createAccount, revokeSessions, validProfile, profileOptions, maxAvatarId,
+    const ai = openAiProviders(db, transaction, role, record);
+    const bots = openBots(db, transaction, { role, record, createAccount, revokeSessions, validProfile, profileOptions, maxAvatarId, ai,
         notifyPresence: id => bumpPresence.run(id, Date.now() - settings().values.sessionIdleMinutes * 60_000),
     });
     return {
         settings,
         role,
         ...bots,
+        ai,
         ...releases,
         bootstrap(email) {
             return transaction(() => {
@@ -369,7 +374,8 @@ export async function serveAdmin({ request, response, url, operations, actor, se
     if (!role || role === 'member') return send(response, 403, { error: 'Administrator access required.' });
     const key = request.method + ' ' + url.pathname;
     const adminOnly = new Set(['GET /api/admin/settings', 'PUT /api/admin/settings', 'GET /api/admin/audit',
-        'POST /api/admin/impersonate', 'GET /api/admin/bots', 'POST /api/admin/bots', 'GET /api/admin/releases/id', 'GET /api/admin/releases', 'POST /api/admin/releases',
+        'POST /api/admin/impersonate', 'GET /api/admin/bots', 'POST /api/admin/bots', 'GET /api/admin/ai-providers',
+        'POST /api/admin/ai-providers', 'GET /api/admin/releases/id', 'GET /api/admin/releases', 'POST /api/admin/releases',
         'PATCH /api/admin/releases', 'POST /api/admin/releases/publish', 'POST /api/admin/releases/withdraw',
         'POST /api/admin/releases/deprecate', 'DELETE /api/admin/releases',
         'POST /api/admin/releases/packages', 'DELETE /api/admin/releases/packages',
@@ -388,6 +394,11 @@ export async function serveAdmin({ request, response, url, operations, actor, se
             }
             return send(response, 200, operations.users(url.searchParams.get('q')?.slice(0, 254) ?? '',
                 url.searchParams.get('after')?.slice(0, 36) ?? ''));
+        case 'GET /api/admin/ai-providers':
+            return send(response, 200, operations.ai.overview());
+        case 'POST /api/admin/ai-providers':
+            result = await operations.ai.action(actor, await jsonBody(request, 128 * 1024));
+            break;
         case 'GET /api/admin/bots': {
             const query = url.searchParams;
             const flag = name => ['0', '1'].includes(query.get(name)) ? Number(query.get(name)) : null;

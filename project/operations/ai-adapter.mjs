@@ -1,0 +1,177 @@
+﻿import { lookup } from 'node:dns/promises';
+import { request as http } from 'node:http';
+import { request as https } from 'node:https';
+import { BlockList, isIPv4 } from 'node:net';
+
+export const modelPattern = /^[a-z\d][a-z\d._:/-]{0,149}$/i;
+export const secretPattern = /^ODIGO_AI_KEY_[A-Z0-9_]{1,64}$/;
+const blocked = new BlockList();
+for (const [address, bits] of [
+    ['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8],
+    ['169.254.0.0', 16], ['172.16.0.0', 12], ['192.0.0.0', 24], ['192.0.2.0', 24],
+    ['192.88.99.0', 24], ['192.168.0.0', 16], ['198.18.0.0', 15], ['198.51.100.0', 24],
+    ['203.0.113.0', 24], ['224.0.0.0', 3], ['168.63.129.16', 32],
+]) blocked.addSubnet(address, bits);
+
+export function providerUrl(value) {
+    if (typeof value !== 'string' || value.length > 400 || !/^https?:\/\/[^/?#@\\\s]+(?:\/[\w./-]*)?$/i.test(value)) {
+        throw new Error('Enter a valid provider base URL.');
+    }
+    const url = new URL(value);
+    if (url.username || url.password || url.search || url.hash || !/^\/(?:[\w.-]+\/)*[\w.-]*\/?$/.test(url.pathname)) {
+        throw new Error('Provider URL cannot include credentials, query parameters or an unsafe path.');
+    }
+    const local = url.hostname === 'localhost' || url.hostname === '127.0.0.1';
+    const normalized = url.href.replace(/\/$/, '');
+    if (local) {
+        const approved = (process.env.ODIGO_AI_LOCAL_ENDPOINTS ?? '').split(',').map(entry => entry.trim().replace(/\/$/, ''));
+        if (!approved.includes(normalized)) throw new Error('Local endpoint is not approved by the server.');
+    } else if (url.protocol !== 'https:' || !url.hostname.includes('.') ||
+        (isIPv4(url.hostname) && blocked.check(url.hostname))) {
+        throw new Error('External providers require a public HTTPS endpoint.');
+    }
+    return { url: normalized, local, hostname: url.hostname };
+}
+
+// Native fetch dispatcher pins the validated address; TLS still authenticates the original hostname.
+function pinnedDispatcher(address) {
+    return {
+        dispatch(options, handler) {
+            const { origin, path, method, headers, body } = options;
+            const url = new URL(origin);
+            const req = (url.protocol === 'https:' ? https : http)(url, {
+                path, method, headers, agent: false, family: 4,
+                lookup: (_hostname, options, callback) => options.all
+                    ? callback(null, [{ address, family: 4 }]) : callback(null, address, 4),
+            });
+            handler.onConnect(() => req.destroy());
+            req.on('error', error => handler.onError(error));
+            req.on('response', response => {
+                response.on('error', error => handler.onError(error));
+                const resume = () => response.resume();
+                if (handler.onHeaders(response.statusCode, response.rawHeaders.map(value => Buffer.from(value)),
+                    resume, response.statusMessage) === false) response.pause();
+                response.on('data', chunk => { if (handler.onData(chunk) === false) response.pause(); });
+                response.on('end', () => handler.onComplete([]));
+            });
+            void (async () => {
+                try {
+                    if (body && typeof body !== 'string' && !Buffer.isBuffer(body)) {
+                        for await (const chunk of body) {
+                            if (req.destroyed) return;
+                            await new Promise((resolve, reject) => req.write(chunk, error => error ? reject(error) : resolve()));
+                        }
+                        req.end();
+                    } else req.end(body);
+                } catch (error) { req.destroy(error); }
+            })();
+            return true;
+        },
+    };
+}
+
+function tokens(value) {
+    if (value == null) return null;
+    if (!Number.isSafeInteger(value) || value < 0) throw new Error('Invalid token usage.');
+    return value;
+}
+export function estimateCost(provider, input, output) {
+    if ([input, output, provider.input_price_per_million, provider.output_price_per_million].some(value => value == null)) return null;
+    return (input * provider.input_price_per_million + output * provider.output_price_per_million) / 1e6;
+}
+
+export function providerAdapter(provider) {
+    if (provider.adapter_type !== 'openai_compatible') throw new Error('Unsupported provider adapter.');
+    async function call(path, payload, normalize) {
+        const start = performance.now();
+        const abort = new AbortController();
+        const timeout = setTimeout(() => abort.abort(), provider.timeout_ms);
+        let http_status = null;
+        const finish = data => ({ provider: provider.name, http_status, latency_ms: Math.round(performance.now() - start), ...data });
+        try {
+            const endpoint = providerUrl(provider.base_url);
+            let address = '127.0.0.1';
+            if (!endpoint.local) {
+                const addresses = await Promise.race([
+                    lookup(endpoint.hostname, { family: 4, all: true }),
+                    new Promise((_, reject) => abort.signal.addEventListener('abort', reject, { once: true })),
+                ]);
+                if (!addresses.length || addresses.some(({ address }) => blocked.check(address))) {
+                    return finish({ ok: false, error: 'Provider resolves to a blocked destination.' });
+                }
+                address = addresses[0].address;
+            }
+            const key = provider.secret_reference && secretPattern.test(provider.secret_reference)
+                ? process.env[provider.secret_reference] : null;
+            if ((!endpoint.local || provider.secret_reference) && !key) {
+                return finish({ ok: false, error: 'Provider credential is not configured.' });
+            }
+            const headers = { accept: 'application/json', 'accept-encoding': 'identity' };
+            if (key) headers.authorization = 'Bearer ' + key;
+            if (payload) headers['content-type'] = 'application/json';
+            const response = await fetch(endpoint.url + path, {
+                method: payload ? 'POST' : 'GET', headers, body: payload && JSON.stringify(payload),
+                signal: abort.signal, redirect: 'manual', dispatcher: pinnedDispatcher(address),
+            });
+            http_status = response.status;
+            if (!response.ok) {
+                await response.body?.cancel();
+                const error = http_status === 401 || http_status === 403 ? 'Provider rejected authentication.'
+                    : http_status === 429 ? 'Provider rate limit reached.'
+                    : http_status >= 300 && http_status < 400 ? 'Provider redirects are not allowed.'
+                    : 'Provider returned an HTTP error.';
+                return finish({ ok: false, error });
+            }
+            const chunks = [];
+            let size = 0;
+            for await (const chunk of response.body ?? []) {
+                size += chunk.byteLength;
+                if (size > 2 * 1024 * 1024) return finish({ ok: false, error: 'Provider response exceeded the size limit.' });
+                chunks.push(chunk);
+            }
+            try {
+                const normalized = normalize(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+                if (key) {
+                    if (normalized.models) normalized.models = normalized.models.filter(model => !model.includes(key));
+                    for (const field of ['text', 'model', 'finish_reason']) {
+                        if (normalized[field]?.includes(key)) normalized[field] = normalized[field].split(key).join('[redacted]');
+                    }
+                }
+                return finish({ ok: true, ...normalized });
+            }
+            catch { return finish({ ok: false, error: 'Invalid provider JSON or response structure.' }); }
+        } catch {
+            return finish({ ok: false, error: abort.signal.aborted ? 'Provider request timed out.' : 'Provider connection failed.' });
+        } finally {
+            clearTimeout(timeout);
+        }
+    }
+    function listModels() {
+        return call('/models', null, data => {
+            if (!Array.isArray(data?.data) || !data.data.every(item => typeof item?.id === 'string' && modelPattern.test(item.id))) {
+                throw new Error('Invalid model list.');
+            }
+            return { models: [...new Set(data.data.map(item => item.id))].slice(0, 2000) };
+        });
+    }
+    return {
+        listModels,
+        checkConnection: listModels,
+        generateResponse({ model, messages, temperature, maximum_output_tokens }) {
+            if (typeof model !== 'string' || !modelPattern.test(model)) throw new Error('Invalid model.');
+            return call('/chat/completions', { model, messages, temperature, max_tokens: maximum_output_tokens, stream: false }, data => {
+                const choice = data?.choices?.[0];
+                if (typeof choice?.message?.content !== 'string' ||
+                    (choice.finish_reason != null && typeof choice.finish_reason !== 'string')) throw new Error('Invalid completion.');
+                const input_tokens = tokens(data.usage?.prompt_tokens);
+                const output_tokens = tokens(data.usage?.completion_tokens);
+                return {
+                    text: choice.message.content, model: typeof data.model === 'string' && modelPattern.test(data.model) ? data.model : model,
+                    input_tokens, output_tokens, total_tokens: tokens(data.usage?.total_tokens),
+                    estimated_cost: estimateCost(provider, input_tokens, output_tokens),
+                    finish_reason: choice.finish_reason ?? null,
+                };
+            });
+        },
+    };
+}

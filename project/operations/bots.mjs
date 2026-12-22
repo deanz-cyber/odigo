@@ -1,4 +1,6 @@
-﻿import { randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
+
+import { modelPattern } from './ai-adapter.mjs';
 
 export const accountTypeColumn = "account_type TEXT NOT NULL DEFAULT 'human' CHECK (account_type IN ('human','bot'))";
 export const botSchema = `
@@ -102,7 +104,9 @@ const fields = {
     },
     ai_overrides: {
         inherit_global: toggle('Inherit global configuration'),
-        model: { ...string('Model override', 100), type: 'model' },
+        provider_id: { label: 'Provider override', type: 'provider' },
+        model: { ...string('Model override', 150), type: 'model' },
+        context_token_limit: integer('Context token limit', 1, 2000000),
         temperature: number('Temperature', 0, 2),
         max_output_tokens: integer('Maximum output tokens', 1, 131072),
         daily_reply_limit: integer('Daily reply limit', 0, 100000),
@@ -134,7 +138,8 @@ function validField(rule, value) {
         case 'boolean': return typeof value === 'boolean';
         case 'select': return rule.options.includes(value);
         case 'date': return date(value);
-        case 'model': return typeof value === 'string' && /^[a-z\d][a-z\d._:/-]{0,99}$/i.test(value);
+        case 'model': return typeof value === 'string' && modelPattern.test(value);
+        case 'provider': return typeof value === 'string' && /^[a-f0-9-]{36}$/i.test(value);
         case 'timezone':
             if (!bounded(value, rule.max) || !/^[A-Za-z][A-Za-z0-9_+/-]*$/.test(value)) return false;
             try { new Intl.DateTimeFormat('en', { timeZone: value }); return true; } catch { return false; }
@@ -174,7 +179,7 @@ function validRanges(week) {
     });
 }
 
-function validConfiguration(config) {
+function validConfiguration(config, ai) {
     if (!validKeys(config, ['personality_prompt', ...jsonColumns]) ||
         !bounded(config.personality_prompt, botPromptLimit) || !validAttributes(config.custom_attributes)) return false;
     for (const [section, rules] of Object.entries(fields)) {
@@ -185,6 +190,9 @@ function validConfiguration(config) {
             if (Object.hasOwn(rules, key) ? !validField(rules[key], value) : !validRanges(value)) return false;
         }
     }
+    const overrides = config.ai_overrides;
+    if (overrides.provider_id && !ai.providerExists(overrides.provider_id)) return false;
+    if (overrides.max_output_tokens > overrides.context_token_limit) return false;
     const communication = config.communication_settings;
     const schedule = config.schedule_settings;
     return (communication.min_reply_delay ?? 0) <= (communication.max_reply_delay ?? Infinity) &&
@@ -192,7 +200,7 @@ function validConfiguration(config) {
         (!schedule.enabled || Boolean(schedule.timezone));
 }
 
-export function openBots(db, transaction, { role, record, createAccount, revokeSessions, notifyPresence, validProfile, profileOptions, maxAvatarId }) {
+export function openBots(db, transaction, { role, record, createAccount, revokeSessions, notifyPresence, validProfile, profileOptions, maxAvatarId, ai }) {
     const bot = db.prepare(`SELECT a.id, a.disabled, b.* FROM accounts a
         JOIN odigo_bot_profiles b ON b.account_id = a.id WHERE a.id = ? AND a.account_type = 'bot'`);
     const selectProfile = db.prepare(`SELECT ${profileKeys.join(', ')} FROM profiles WHERE id = ?`);
@@ -232,7 +240,7 @@ export function openBots(db, transaction, { role, record, createAccount, revokeS
                 };
                 if (!validKeys(document, ['format', 'version', 'profile', 'config']) || document.format !== format ||
                     document.version !== 1 || !validKeys(document.profile, profileKeys) ||
-                    !validProfile(document.profile) || !document.profile.name || !validConfiguration(document.config)) {
+                    !validProfile(document.profile) || !document.profile.name || !validConfiguration(document.config, ai)) {
                     return bad('Invalid bot profile or personality document.');
                 }
                 const target = create(document.profile, document.config);
@@ -244,6 +252,7 @@ export function openBots(db, transaction, { role, record, createAccount, revokeS
             if (!row) return result(404);
             if (action === 'export') {
                 const config = readConfig(row);
+                delete config.ai_overrides.provider_id;
                 config.custom_attributes = config.custom_attributes.filter(attribute => attribute.visibility !== 'private');
                 return result(200, { format, version: 1, profile: selectProfile.get(id), config });
             }
@@ -256,7 +265,7 @@ export function openBots(db, transaction, { role, record, createAccount, revokeS
             if (revision !== row.revision) return result(409, { error: 'Bot changed. Reopen the editor before saving.' });
             if (action === 'save') {
                 if (!validKeys(request.profile, profileKeys) || !validProfile(request.profile) || !request.profile.name ||
-                    typeof request.ai_enabled !== 'boolean' || !validConfiguration(request.config)) {
+                    typeof request.ai_enabled !== 'boolean' || !validConfiguration(request.config, ai)) {
                     return bad('Check profile values, settings, attribute types, time ranges and limits.');
                 }
                 write(id, { ...selectProfile.get(id), ...request.profile, name: request.profile.name.trim() }, request.config, request.ai_enabled);
@@ -272,7 +281,7 @@ export function openBots(db, transaction, { role, record, createAccount, revokeS
     }
     return {
         botAction: action,
-        bots({ id, search, after, archived, ai }) {
+        bots({ id, search, after, archived, ai: enabledFilter }) {
             if (id) {
                 const row = bot.get(id);
                 return row ? result(200, details(row)) : result(404);
@@ -282,9 +291,9 @@ export function openBots(db, transaction, { role, record, createAccount, revokeS
                 FROM accounts a JOIN profiles p ON p.id = a.id JOIN odigo_bot_profiles b ON b.account_id = a.id
                 WHERE a.account_type = 'bot' AND a.id > ? AND instr(lower(p.name), lower(?)) > 0
                 AND (? IS NULL OR a.disabled = ?) AND (? IS NULL OR b.ai_enabled = ?) ORDER BY a.id LIMIT ?`)
-                .all(after, search, archived, archived, ai, ai, size + 1);
+                .all(after, search, archived, archived, enabledFilter, enabledFilter, size + 1);
             return result(200, { bots: rows.slice(0, size), next: rows.length > size ? rows[size - 1].id : null,
-                editor: { fields, profileOptions, maxAvatarId, days, attributeLimit, attributeTypes, visibilities, botPromptLimit } });
+                editor: { fields, profileOptions, maxAvatarId, days, attributeLimit, attributeTypes, visibilities, botPromptLimit, providers: ai.options(), defaultProviderId: ai.defaultProviderId() } });
         },
     };
 }
