@@ -7,6 +7,7 @@ import { filters, finderVisibility, normalizePresenceStatus, offlineStatus, pres
 import { maxAvatarId } from './radar-avatars.mjs';
 import { openOperations, operationsSchema, releasesSchema } from './operations/admin.mjs';
 import { accountTypeColumn, migrateBotAccounts } from './operations/bots.mjs';
+import { migrateAiMessaging, openAiMessaging } from './operations/ai-messaging.mjs';
 import { migrateAiProviders } from './operations/ai-providers.mjs';
 import { migrateLegacyUsers } from './radar-user-migration.mjs';
 
@@ -14,7 +15,11 @@ export const profileFields = ['id', 'name', 'topic', 'avatar_id', 'visibility', 
 const editableFields = new Set(profileFields.filter(field => field !== 'id' && field !== 'name'));
 const profileProjection = profileFields.join(', ');
 const activeSessionOwners = 'SELECT owner_id FROM sessions WHERE last_used >= ?';
-const schemaVersion = 8;
+const availableBotOwners = `SELECT b.account_id FROM odigo_bot_profiles b
+    JOIN odigo_ai_settings ai ON ai.id=1
+    WHERE b.ai_enabled=1 AND json_extract(ai.config,'$.global_enabled')=1
+    AND odigo_bot_available(b.schedule_settings,unixepoch('subsec')*1000)`;
+const schemaVersion = 9;
 const validChannels = ['stable', 'beta', 'dev'];
 const validPlatforms = ['desktop', 'android', 'web', 'server', 'api'];
 const validArchitectures = ['x64', 'arm64', 'universal', 'all'];
@@ -168,7 +173,7 @@ function tokenHash(token) {
     return createHash('sha256').update(token).digest('hex');
 }
 
-export function openRadarStore(filename = databasePath(), { requireExisting = false } = {}) {
+export function openRadarStore(filename = databasePath(), { requireExisting = false, requireCurrent = false } = {}) {
     const configured = filename === databasePath() && filename !== ':memory:';
     if (requireExisting && (!configured || !statSync(filename, { throwIfNoEntry: false })?.isFile())) {
         throw new Error('RADAR_DB_PATH must point to an existing SQLite database.');
@@ -181,6 +186,7 @@ export function openRadarStore(filename = databasePath(), { requireExisting = fa
         db.exec('PRAGMA foreign_keys = OFF; PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL;');
         db.exec('BEGIN IMMEDIATE');
         const version = db.prepare('PRAGMA user_version').get().user_version;
+        if (requireCurrent && version !== schemaVersion) throw new Error('SQLite schema must be migrated by the application first.');
         if (version > schemaVersion) throw new Error('Nepodržana verzija SQLite baze.');
         if (requireExisting && version === 0) throw new Error('Configured SQLite database has no recognized schema.');
         if (version > 0 && version < schemaVersion && !configured) {
@@ -308,6 +314,7 @@ export function openRadarStore(filename = databasePath(), { requireExisting = fa
             : null;
         if (version < 7) migrateBotAccounts(db, version);
         if (version < 8) migrateAiProviders(db);
+        if (version < 9) migrateAiMessaging(db);
         if (version !== schemaVersion) db.exec(`PRAGMA user_version = ${schemaVersion}`);
         db.exec('COMMIT; PRAGMA foreign_keys = ON;');
         if (migration) console.info('User migration:', JSON.stringify(migration));
@@ -352,6 +359,19 @@ export function openRadarStore(filename = databasePath(), { requireExisting = fa
         VALUES (?, ?, ?, ?, ?)
         ON CONFLICT(sender_id, client_request_id) DO NOTHING`);
     const unarchive = db.prepare('DELETE FROM archives WHERE owner_id = ? AND peer_id = ?');
+    function persistMessage(owner, peer, text, now, requestId) {
+        const inserted = newMessage.run(owner, peer, text, now, requestId);
+        if (!inserted.changes) return null;
+        unarchive.run(peer, owner);
+        bump.run(peer);
+        bump.run(owner);
+        return Number(inserted.lastInsertRowid);
+    }
+    const messaging = openAiMessaging(db, transaction, {
+        ai: operations.ai, settings: operations.settings, sessionIdle, persistMessage,
+        wakePresence: (id, since) => bumpPresence.run(id, since), audit: operations.auditAction,
+    });
+    operations.aiMessaging = messaging;
     const readWhere = 'm.id <= ? AND m.recipient_id = ? AND m.sender_id = ?';
 
     return {
@@ -382,7 +402,7 @@ export function openRadarStore(filename = databasePath(), { requireExisting = fa
             const token = (impersonated ? 'imp.' : '') + randomBytes(32).toString('base64url');
             const now = Date.now();
             db.prepare('DELETE FROM sessions WHERE last_used < ?').run(now - sessionIdle());
-            db.prepare('INSERT INTO sessions VALUES (?, ?, ?)').run(tokenHash(token), id, now);
+            db.prepare('INSERT INTO sessions (token_hash,owner_id,last_used,impersonated) VALUES (?, ?, ?, ?)').run(tokenHash(token), id, now, Number(impersonated));
             return token;
         },
         getSession(token) {
@@ -424,13 +444,13 @@ export function openRadarStore(filename = databasePath(), { requireExisting = fa
                 CASE WHEN a.account_type = 'bot' THEN b.custom_attributes END AS bot_attributes
                 FROM profiles p JOIN accounts a ON a.id = p.id AND a.disabled = 0
                 LEFT JOIN odigo_bot_profiles b ON b.account_id = a.id
-                WHERE p.id IN (${activeSessionOwners})
+                WHERE p.id IN (${activeSessionOwners} UNION ALL ${availableBotOwners})
                     AND p.status <> ? AND p.visibility = ? ORDER BY p.name,p.id`)
                 .all(Date.now() - sessionIdle(), offlineStatus, finderVisibility.visible);
         },
         contacts(owner) {
             return db.prepare(`SELECT p.id, p.name, p.avatar_id, a.account_type,
-                CASE WHEN p.id IN (${activeSessionOwners}) AND p.visibility = ? THEN p.status ELSE ? END AS status
+                CASE WHEN (p.id IN (${activeSessionOwners}) OR (a.account_type='bot' AND p.id IN (${availableBotOwners}))) AND p.visibility = ? THEN p.status ELSE ? END AS status
                 FROM mobile_contacts AS c JOIN profiles AS p ON p.id = c.peer_id
                 JOIN accounts AS a ON a.id = p.id WHERE c.owner_id = ? AND a.disabled = 0
                 ORDER BY p.name COLLATE NOCASE, p.id`)
@@ -512,10 +532,9 @@ export function openRadarStore(filename = databasePath(), { requireExisting = fa
         sendMessage(owner, peer, text, requestId) {
             return transaction(() => {
                 if (!db.prepare('SELECT 1 FROM accounts WHERE id = ? AND disabled = 0').get(peer)) return false;
-                if (!newMessage.run(owner, peer, text, Date.now(), requestId).changes) return true;
-                unarchive.run(peer, owner);
-                bump.run(peer);
-                bump.run(owner);
+                const now = Date.now();
+                const id = persistMessage(owner, peer, text, now, requestId);
+                if (id) messaging.enqueue(owner, peer, id, now);
                 return true;
             });
         },

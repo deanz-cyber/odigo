@@ -15,6 +15,7 @@ import { mobileMoods, mobileIntentions } from './radar-mobile-options.mjs';
 import { hasGalleryAvatar } from './radar-avatars.mjs';
 import { hashPassword, normalizeEmail, rateKey, verifyPassword } from './radar-auth.mjs';
 import { openRadarStore } from './radar-storage.mjs';
+import { startAiWorker } from './operations/ai-queue-worker.mjs';
 import { serveAdmin } from './operations/admin.mjs';
 import { pages, renderLanding, renderPage, sitemap, robots } from './operations/seo.mjs';
 
@@ -529,14 +530,29 @@ export function createPublicServer(address) {
     database ??= openRadarStore(undefined, { requireExisting: true });
     const server = http.createServer((request, response) => handleRequest(request, response, origin));
 
-    server.once('close', () => {
-        if (database) {
-            database.close();
+    attachAiWorker(server);
+
+    return server;
+}
+
+function attachAiWorker(server) {
+    const current = store();
+    const stop = startAiWorker(current.operations.aiMessaging);
+    const shutdown = () => {
+        void stop();
+        server.close();
+    };
+    process.once('SIGTERM', shutdown);
+    process.once('SIGINT', shutdown);
+    server.once('close', async () => {
+        process.off('SIGTERM', shutdown);
+        process.off('SIGINT', shutdown);
+        await stop();
+        if (database === current) {
+            current.close();
             database = undefined;
         }
     });
-
-    return server;
 }
 
 export async function listen(requestedPort = port, address = loopback) {
@@ -562,6 +578,7 @@ export async function listen(requestedPort = port, address = loopback) {
             resolve();
         });
     });
+    attachAiWorker(server);
     return `${lan ? 'https' : 'http'}://${address}:${server.address().port}`;
 }
 

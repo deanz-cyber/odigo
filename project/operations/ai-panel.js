@@ -1,4 +1,4 @@
-﻿export function createAiViews({ element, button, api, table, row, inform, run }) {
+export function createAiViews({ element, button, api, table, row, inform, run }) {
     const endpoint = 'admin/ai-providers';
     const post = (action, values) => api(endpoint, 'POST', { action, ...values });
     const choices = values => values.map(value => [value.id, value.name]);
@@ -178,6 +178,8 @@
             { min: 1, max: 131072, step: 1, required: true });
         const context = input(form, 'Context token limit', settings.context_token_limit, 'number',
             { min: 1, max: 2000000, step: 1, required: true });
+        const recent = input(form, 'Recent context messages', settings.recent_context_messages, 'number',
+            { min: 1, max: 100, step: 1, required: true });
         const concurrency = input(form, 'Concurrent requests', settings.maximum_concurrent_requests, 'number',
             { min: 1, max: 100, step: 1, required: true });
         const timeout = input(form, 'Request timeout (ms)', settings.request_timeout_ms, 'number',
@@ -197,6 +199,7 @@
                     revision, global_enabled: enabled.checked, default_provider_id: primary.value || null,
                     default_model: model.value.trim() || null, temperature: temperature.valueAsNumber,
                     maximum_output_tokens: output.valueAsNumber, context_token_limit: context.valueAsNumber,
+                    recent_context_messages: recent.valueAsNumber,
                     maximum_concurrent_requests: concurrency.valueAsNumber, request_timeout_ms: timeout.valueAsNumber,
                     daily_budget: daily.value === '' ? null : daily.valueAsNumber,
                     monthly_budget: monthly.value === '' ? null : monthly.valueAsNumber,
@@ -208,5 +211,38 @@
         });
         return [element('h2', 'Global AI Settings'), form];
     }
-    return { providers, globalAi };
+    async function activity() {
+        const activityEndpoint = 'admin/ai-activity';
+        const panel = element('section');
+        const date = timestamp => timestamp == null ? '?' : new Date(timestamp).toLocaleString();
+        const update = (action, id) => async () => {
+            const data = action ? await api(activityEndpoint, 'POST', { action, id }) : await api(activityEndpoint);
+            render(data);
+        };
+        function render({ paused, counts, jobs }) {
+            const totals = new Map(counts.map(({ status, total }) => [status, total]));
+            const statuses = ['pending', 'retry', 'processing', 'completed', 'failed', 'cancelled'];
+            const controls = element('div', undefined,
+                button('Refresh', update()),
+                button(paused ? 'Resume' : 'Pause', update(paused ? 'resume' : 'pause')),
+                button('Clear resolved history', update('clear')));
+            const { wrap, body } = table(['Bot', 'Status', 'Provider / model', 'Scheduled', 'Last processing',
+                'Latency', 'Input / output tokens', 'Estimated USD', 'Error', 'Action']);
+            const display = value => value ?? '?';
+            for (const job of jobs) {
+                const action = ['pending', 'retry'].includes(job.status) ? button('Cancel', update('cancel', job.id))
+                    : job.retryable ? button('Retry', update('retry', job.id)) : '?';
+                row(body, [job.bot, job.status, [job.provider, job.model].filter(Boolean).join(' / ') || '?',
+                    date(job.scheduled_at), date(job.processing_started_at),
+                    job.duration_ms == null ? '?' : job.duration_ms + ' ms',
+                    `${display(job.input_tokens)} / ${display(job.output_tokens)}`, display(job.estimated_cost),
+                    display(job.error_code), action]);
+            }
+            panel.replaceChildren(controls,
+                element('p', statuses.map(status => `${status}: ${totals.get(status) ?? 0}`).join(' ? ')), wrap);
+        }
+        await update()();
+        return [element('h2', 'AI Activity'), panel];
+    }
+    return { providers, globalAi, activity };
 }

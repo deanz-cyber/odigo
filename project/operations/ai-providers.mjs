@@ -35,12 +35,13 @@ export function migrateAiProviders(db) {
 }
 const defaults = {
     global_enabled: false, default_model: null, temperature: 0.7, maximum_output_tokens: 512,
-    context_token_limit: 8192, maximum_concurrent_requests: 2, request_timeout_ms: 30000,
+    context_token_limit: 8192, recent_context_messages: 16, maximum_concurrent_requests: 2, request_timeout_ms: 30000,
     daily_budget: null, monthly_budget: null, global_system_prompt: '', fallback_enabled: false,
 };
 const settingsRules = {
     global_enabled: { type: 'boolean' }, default_model: { type: 'model' }, temperature: { min: 0, max: 2, fractional: true },
     maximum_output_tokens: { min: 1, max: 131072 }, context_token_limit: { min: 1, max: 2000000 },
+    recent_context_messages: { min: 1, max: 100 },
     maximum_concurrent_requests: { min: 1, max: 100 }, request_timeout_ms: { min: 1000, max: 120000 },
     daily_budget: { min: 0, max: 1000000, fractional: true, nullable: true },
     monthly_budget: { min: 0, max: 1000000, fractional: true, nullable: true },
@@ -110,7 +111,8 @@ export function openAiProviders(db, transaction, role, audit) {
         return { provider: { ...provider, timeout_ms: Math.min(provider.timeout_ms, global.request_timeout_ms) }, model,
             temperature: overrides.temperature ?? (inherited ? global.temperature : defaults.temperature),
             maximum_output_tokens: Math.min(outputLimit, context_token_limit), context_token_limit,
-            daily_cost_limit: overrides.daily_cost_limit ?? null, system_prompt: inherited ? global.global_system_prompt : '' };
+            daily_cost_limit: overrides.daily_cost_limit ?? null, system_prompt: global.global_system_prompt,
+            settings_revision: global.revision };
     }
 
     const insertUsage = db.prepare(`INSERT INTO odigo_ai_usage
@@ -151,29 +153,36 @@ export function openAiProviders(db, transaction, role, audit) {
         }
         return { maximumCost };
     }
-    const expire = db.prepare(`UPDATE odigo_ai_usage SET status='expired', completed_at=expires_at
+    const expire = db.prepare(`UPDATE odigo_ai_usage SET status='expired', completed_at=expires_at,
+        cost_micros=CASE WHEN category='bot_generation' THEN reserved_micros ELSE cost_micros END
         WHERE status='reserved' AND expires_at<=?`);
     const checkBudget = request => budget(request).error ?? null;
-    function reserveUsage(request) {
-        return transaction(() => {
-            const now = Date.now();
-            expire.run(now);
-            const { error, maximumCost } = budget(request);
-            if (error) return { error };
-            const id = randomUUID();
-            insertUsage.run(id, request.providerId, request.model ?? null, request.botId ?? null,
-                request.category, now, now + 5 * 60000, micros(maximumCost));
-            return { id };
-        });
+    function reserveWithinTransaction(request) {
+        const now = Date.now();
+        expire.run(now);
+        const { error, maximumCost } = budget(request);
+        if (error) return { error };
+        const id = randomUUID();
+        insertUsage.run(id, request.providerId, request.model ?? null, request.botId ?? null,
+            request.category, now, now + 5 * 60000, micros(maximumCost));
+        return { id };
     }
-    const settle = db.prepare(`UPDATE odigo_ai_usage SET completed_at=?, cost_micros=?, input_tokens=?, output_tokens=?,
+    const reserveUsage = request => transaction(() => reserveWithinTransaction(request));
+    const settle = db.prepare(`UPDATE odigo_ai_usage SET completed_at=?,
+        cost_micros=CASE WHEN ? AND category='bot_generation' THEN COALESCE(?,reserved_micros) WHEN category='bot_generation' THEN 0 ELSE ? END,
+        input_tokens=?, output_tokens=?,
         duration_ms=?, status=? WHERE id=? AND status IN ('reserved','expired')`);
-    function settleUsage(id, { estimated_cost, input_tokens, output_tokens, latency_ms, ok }) {
-        settle.run(Date.now(), micros(estimated_cost), input_tokens ?? null, output_tokens ?? null,
+    function settleUsage(id, { estimated_cost, input_tokens, output_tokens, latency_ms, ok, retry_safe, http_status }) {
+        const cost = micros(estimated_cost);
+        const mayBill = ok || (!retry_safe && ![400, 401, 403, 404, 429].includes(http_status));
+        settle.run(Date.now(), Number(mayBill), cost, cost, input_tokens ?? null, output_tokens ?? null,
             latency_ms ?? null, ok ? 'succeeded' : 'failed', id);
     }
 
+    const delivered = db.prepare("UPDATE odigo_ai_usage SET status='delivered' WHERE id=? AND status='succeeded'");
+
     function updateSettings(body) {
+        body = { recent_context_messages: settings().recent_context_messages, ...body };
         const { default_provider_id, fallback_provider_id, revision } = body;
         if (revision !== settings().revision) return result(409, { error: 'Reload settings before saving.' });
         if (!validFields(settingsRules, body) || body.maximum_output_tokens > body.context_token_limit ||
@@ -282,5 +291,6 @@ export function openAiProviders(db, transaction, role, audit) {
         });
     }
     return { overview, action, options, defaultProviderId: () => settings().default_provider_id, providerExists: id => Boolean(read(id)),
-        resolveProviderForBot, checkBudget, reserveUsage, settleUsage };
+        resolveProviderForBot, settings, checkBudget, reserveUsage, reserveWithinTransaction, settleUsage,
+        expireUsage: now => expire.run(now), markDelivered: id => delivered.run(id) };
 }

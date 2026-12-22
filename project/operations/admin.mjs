@@ -121,6 +121,8 @@ export const endpointPolicies = {
     'GET /api/admin/users': [],
     'PATCH /api/admin/users': [],
     'POST /api/admin/impersonate': [],
+    'GET /api/admin/ai-activity': [],
+    'POST /api/admin/ai-activity': [],
     'GET /api/admin/bots': [],
     'POST /api/admin/bots': [],
     'GET /api/admin/ai-providers': [],
@@ -214,6 +216,7 @@ export function openOperations(db, transaction, bumpPresence, createAccount) {
     });
     return {
         settings,
+        auditAction: (actor, action, target) => record.run(Date.now(), actor, action, target, '{}'),
         role,
         ...bots,
         ai,
@@ -375,7 +378,7 @@ export async function serveAdmin({ request, response, url, operations, actor, se
     const key = request.method + ' ' + url.pathname;
     const adminOnly = new Set(['GET /api/admin/settings', 'PUT /api/admin/settings', 'GET /api/admin/audit',
         'POST /api/admin/impersonate', 'GET /api/admin/bots', 'POST /api/admin/bots', 'GET /api/admin/ai-providers',
-        'POST /api/admin/ai-providers', 'GET /api/admin/releases/id', 'GET /api/admin/releases', 'POST /api/admin/releases',
+        'POST /api/admin/ai-providers', 'GET /api/admin/ai-activity', 'POST /api/admin/ai-activity', 'GET /api/admin/releases/id', 'GET /api/admin/releases', 'POST /api/admin/releases',
         'PATCH /api/admin/releases', 'POST /api/admin/releases/publish', 'POST /api/admin/releases/withdraw',
         'POST /api/admin/releases/deprecate', 'DELETE /api/admin/releases',
         'POST /api/admin/releases/packages', 'DELETE /api/admin/releases/packages',
@@ -394,6 +397,11 @@ export async function serveAdmin({ request, response, url, operations, actor, se
             }
             return send(response, 200, operations.users(url.searchParams.get('q')?.slice(0, 254) ?? '',
                 url.searchParams.get('after')?.slice(0, 36) ?? ''));
+        case 'GET /api/admin/ai-activity':
+            return send(response, 200, operations.aiMessaging.overview());
+        case 'POST /api/admin/ai-activity':
+            result = operations.aiMessaging.action(actor, await jsonBody(request, 4096));
+            break;
         case 'GET /api/admin/ai-providers':
             return send(response, 200, operations.ai.overview());
         case 'POST /api/admin/ai-providers':

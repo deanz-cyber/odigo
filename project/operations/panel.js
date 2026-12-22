@@ -689,8 +689,8 @@ async function impersonate(id) {
 const bots = createBotView({ element, button, api, table, row, impersonate, inform, run });
 const aiViews = createAiViews({ element, button, api, table, row, inform, run });
 const views = { overview, users, bots, settings, api: endpoints, audit, releases,
-    providers: aiViews.providers, globalAi: version => aiViews.globalAi(() => version === renderVersion) };
-const aiNavigation = { bots: 'Bots', providers: 'Providers', globalAi: 'Global AI Settings' };
+    providers: aiViews.providers, activity: aiViews.activity, globalAi: version => aiViews.globalAi(() => version === renderVersion) };
+const aiNavigation = { bots: 'Bots', providers: 'Providers', globalAi: 'Global AI Settings', activity: 'AI Activity' };
 async function show(view) {
     const version = ++renderVersion;
     active = view;

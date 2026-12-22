@@ -1,4 +1,4 @@
-﻿import { lookup } from 'node:dns/promises';
+import { lookup } from 'node:dns/promises';
 import { request as http } from 'node:http';
 import { request as https } from 'node:https';
 import { BlockList, isIPv4 } from 'node:net';
@@ -87,6 +87,7 @@ export function providerAdapter(provider) {
         const abort = new AbortController();
         const timeout = setTimeout(() => abort.abort(), provider.timeout_ms);
         let http_status = null;
+        let dispatched = false;
         const finish = data => ({ provider: provider.name, http_status, latency_ms: Math.round(performance.now() - start), ...data });
         try {
             const endpoint = providerUrl(provider.base_url);
@@ -97,18 +98,19 @@ export function providerAdapter(provider) {
                     new Promise((_, reject) => abort.signal.addEventListener('abort', reject, { once: true })),
                 ]);
                 if (!addresses.length || addresses.some(({ address }) => blocked.check(address))) {
-                    return finish({ ok: false, error: 'Provider resolves to a blocked destination.' });
+                    return finish({ ok: false, retry_safe: true, error: 'Provider resolves to a blocked destination.' });
                 }
                 address = addresses[0].address;
             }
             const key = provider.secret_reference && secretPattern.test(provider.secret_reference)
                 ? process.env[provider.secret_reference] : null;
             if ((!endpoint.local || provider.secret_reference) && !key) {
-                return finish({ ok: false, error: 'Provider credential is not configured.' });
+                return finish({ ok: false, retry_safe: true, error: 'Provider credential is not configured.' });
             }
             const headers = { accept: 'application/json', 'accept-encoding': 'identity' };
             if (key) headers.authorization = 'Bearer ' + key;
             if (payload) headers['content-type'] = 'application/json';
+            dispatched = true;
             const response = await fetch(endpoint.url + path, {
                 method: payload ? 'POST' : 'GET', headers, body: payload && JSON.stringify(payload),
                 signal: abort.signal, redirect: 'manual', dispatcher: pinnedDispatcher(address),
@@ -120,7 +122,10 @@ export function providerAdapter(provider) {
                     : http_status === 429 ? 'Provider rate limit reached.'
                     : http_status >= 300 && http_status < 400 ? 'Provider redirects are not allowed.'
                     : 'Provider returned an HTTP error.';
-                return finish({ ok: false, error });
+                const header = response.headers.get('retry-after');
+                const seconds = header && /^\d{1,10}$/.test(header) ? Number(header) : null;
+                const retryAt = seconds === null ? Date.parse(header ?? '') : Date.now() + seconds * 1000;
+                return finish({ ok: false, error, ...(Number.isFinite(retryAt) && { retry_at: retryAt }) });
             }
             const chunks = [];
             let size = 0;
@@ -139,9 +144,11 @@ export function providerAdapter(provider) {
                 }
                 return finish({ ok: true, ...normalized });
             }
-            catch { return finish({ ok: false, error: 'Invalid provider JSON or response structure.' }); }
+            catch { return finish({ ok: false, error_code: 'invalid_provider_response', error: 'Invalid provider JSON or response structure.' }); }
         } catch {
-            return finish({ ok: false, error: abort.signal.aborted ? 'Provider request timed out.' : 'Provider connection failed.' });
+            return finish({ ok: false, retry_safe: !dispatched,
+                error_code: abort.signal.aborted ? 'provider_timeout' : 'provider_connection_failed',
+                error: abort.signal.aborted ? 'Provider request timed out.' : 'Provider connection failed.' });
         } finally {
             clearTimeout(timeout);
         }
