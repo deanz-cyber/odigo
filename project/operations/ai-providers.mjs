@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { estimateCost, modelPattern, providerAdapter, providerUrl, secretPattern } from './ai-adapter.mjs';
+import { estimateCost, modelPattern, providerAdapter, providerUrl } from './ai-adapter.mjs';
+import { encryptCredential, masterKey, secretPattern } from './ai-credentials.mjs';
 
 export function migrateAiProviders(db) {
     db.exec(`
@@ -33,6 +34,41 @@ export function migrateAiProviders(db) {
         CREATE INDEX odigo_ai_usage_pending ON odigo_ai_usage(provider_id) WHERE status='reserved';
     `);
 }
+export function migrateAiCredentials(db) {
+    masterKey(true);
+    db.exec(`
+        ALTER TABLE odigo_ai_providers ADD COLUMN credential_mode TEXT NOT NULL DEFAULT 'database'
+            CHECK(credential_mode IN ('database','environment','none'));
+        ALTER TABLE odigo_ai_providers ADD COLUMN credential_ciphertext BLOB;
+        ALTER TABLE odigo_ai_providers ADD COLUMN credential_nonce BLOB;
+        ALTER TABLE odigo_ai_providers ADD COLUMN credential_tag BLOB;
+        ALTER TABLE odigo_ai_providers ADD COLUMN credential_version INTEGER;
+        ALTER TABLE odigo_ai_providers ADD COLUMN last_success_at INTEGER;
+        UPDATE odigo_ai_providers SET credential_mode='environment' WHERE secret_reference IS NOT NULL;
+        UPDATE odigo_ai_providers SET credential_mode='none' WHERE secret_reference IS NULL
+            AND (base_url GLOB 'http*://localhost/*' OR base_url GLOB 'http*://localhost:*'
+                OR base_url GLOB 'http*://127.0.0.1/*' OR base_url GLOB 'http*://127.0.0.1:*'
+                OR base_url IN ('http://localhost','https://localhost','http://127.0.0.1','https://127.0.0.1'));
+        UPDATE odigo_ai_providers SET last_success_at=max(coalesce(models_checked_at,0),
+            CASE WHEN last_check_status='success' THEN coalesce(last_check_at,0) ELSE 0 END);
+    `);
+    const endpoint = 'https://openrouter.ai/api/v1';
+    const provider = db.prepare(`SELECT id, base_url FROM odigo_ai_providers
+        WHERE archived=0 AND (lower(trim(name))='openrouter' OR base_url=?)
+        ORDER BY base_url=? DESC, created_at, id LIMIT 1`).get(endpoint, endpoint);
+    if (!provider) return;
+    db.prepare(`UPDATE odigo_ai_providers SET name='OpenRouter', base_url=?, default_model='openrouter/free',
+        enabled=1, timeout_ms=60000, max_concurrent_requests=1, input_price_per_million=0,
+        output_price_per_million=0, updated_at=?, revision=revision+1,
+        credential_mode=CASE WHEN base_url=? AND secret_reference IS NOT NULL THEN 'environment' ELSE 'database' END,
+        secret_reference=CASE WHEN base_url=? THEN secret_reference ELSE NULL END,
+        models_json='[]', models_checked_at=NULL, last_check_at=NULL, last_check_status=NULL,
+        last_check_latency_ms=NULL, last_success_at=NULL WHERE id=?`)
+        .run(endpoint, Date.now(), endpoint, endpoint, provider.id);
+    db.prepare(`UPDATE odigo_ai_settings SET default_provider_id=?, revision=revision+1
+        WHERE id=1 AND default_provider_id IS NULL AND fallback_provider_id IS NOT ?`).run(provider.id, provider.id);
+}
+
 const defaults = {
     global_enabled: false, default_model: null, temperature: 0.7, maximum_output_tokens: 512,
     context_token_limit: 8192, recent_context_messages: 16, maximum_concurrent_requests: 2, request_timeout_ms: 30000,
@@ -78,9 +114,10 @@ export function openAiProviders(db, transaction, role, audit) {
         return { ...defaults, ...JSON.parse(config), ...row };
     }
     function visible(provider, defaultId) {
-        const { secret_reference, models_json, ...info } = provider;
+        const { secret_reference, credential_ciphertext, credential_nonce, credential_tag,
+            credential_version, models_json, ...info } = provider;
         return { ...info, is_default: provider.id === defaultId, models: JSON.parse(models_json),
-            secret_configured: Boolean(secret_reference && process.env[secret_reference]) };
+            secret_configured: Boolean(credential_ciphertext || (secret_reference && process.env[secret_reference])) };
     }
     function overview() {
         const global = settings();
@@ -200,19 +237,38 @@ export function openAiProviders(db, transaction, role, audit) {
         try { endpoint = providerUrl(body.base_url); } catch { return bad('Invalid or unapproved provider URL.'); }
         if (existing && body.revision !== existing.revision) return result(409, { error: 'Reload provider before saving.' });
         if (existing?.archived) return bad('Archived providers cannot be edited.');
-        let secret = existing?.secret_reference ?? null;
-        if (body.credential_action === 'replace') {
-            if (typeof body.secret_reference !== 'string' || !secretPattern.test(body.secret_reference)) return bad('Invalid environment secret reference.');
-            secret = body.secret_reference;
-        } else if (body.credential_action === 'remove') secret = null;
-        else if (body.credential_action !== 'keep') return bad('Invalid credential action.');
+        const { credential_action: action } = body;
+        if (!['keep', 'replace', 'remove'].includes(action)) return bad('Invalid credential action.');
+        const oldMode = existing?.credential_mode ?? 'database';
+        const mode = body.credential_mode ?? (action === 'replace' ? 'environment' : oldMode);
+        if (!['database', 'environment', 'none'].includes(mode)) return bad('Invalid credential storage mode.');
+        if (mode === 'none' && !endpoint.local) return bad('No authentication is allowed only for approved local providers.');
+        if (action === 'remove' && body.confirm_remove !== true) return bad('Confirm credential removal.');
+        if (body.api_key !== undefined && (typeof body.api_key !== 'string' ||
+            (body.api_key !== '' && !/^[!-~]{1,4096}$/.test(body.api_key)))) return bad('Enter a valid API key without spaces.');
+        const replacing = action === 'replace' && (mode === 'database' ? Boolean(body.api_key) : mode === 'environment');
+        const hasCredential = Boolean(existing?.secret_reference || existing?.credential_ciphertext);
         const changed = existing && endpoint.url !== existing.base_url;
-        if (changed && existing.secret_reference && body.credential_action === 'keep') return bad('Reconfigure credentials when changing the endpoint.');
+        if (hasCredential && (changed || mode !== oldMode) && !replacing && action !== 'remove') {
+            return bad('Replace or explicitly remove the credential before changing its endpoint or storage mode.');
+        }
+        let reference = mode === 'environment' && action !== 'remove' ? existing?.secret_reference ?? null : null;
+        if (replacing && mode === 'environment') {
+            if (typeof body.secret_reference !== 'string' || !secretPattern.test(body.secret_reference)) return bad('Invalid environment secret reference.');
+            if (changed && body.secret_reference === reference) return bad('Use a new credential reference for the changed endpoint.');
+            reference = body.secret_reference;
+        }
         const global = settings();
         if (existing && !body.enabled && [global.default_provider_id, global.fallback_provider_id].includes(existing.id)) {
             return bad('Remove this provider from Global AI Settings first.');
         }
         const id = existing?.id ?? randomUUID();
+        let encrypted;
+        if (replacing && mode === 'database') {
+            const hasEncrypted = db.prepare('SELECT 1 FROM odigo_ai_providers WHERE credential_ciphertext IS NOT NULL LIMIT 1').get();
+            try { encrypted = encryptCredential(masterKey(!hasEncrypted), id, endpoint.url, body.api_key); }
+            catch (error) { return result(409, { error: error.message }); }
+        }
         const now = Date.now();
         db.prepare(`INSERT INTO odigo_ai_providers (id, name, adapter_type, base_url, secret_reference, default_model, enabled,
             timeout_ms, max_concurrent_requests, input_price_per_million, output_price_per_million, created_at, updated_at)
@@ -221,10 +277,15 @@ export function openAiProviders(db, transaction, role, audit) {
             default_model=excluded.default_model, enabled=excluded.enabled, timeout_ms=excluded.timeout_ms,
             max_concurrent_requests=excluded.max_concurrent_requests, input_price_per_million=excluded.input_price_per_million,
             output_price_per_million=excluded.output_price_per_million, updated_at=excluded.updated_at, revision=revision+1`)
-            .run(id, body.name.trim(), endpoint.url, secret, body.default_model, Number(body.enabled), body.timeout_ms,
+            .run(id, body.name.trim(), endpoint.url, reference, body.default_model, Number(body.enabled), body.timeout_ms,
                 body.max_concurrent_requests, body.input_price_per_million, body.output_price_per_million, now, now);
-        if (changed || secret !== existing?.secret_reference) db.prepare(`UPDATE odigo_ai_providers SET models_json='[]',
-            models_checked_at=NULL, last_check_at=NULL, last_check_status=NULL, last_check_latency_ms=NULL WHERE id=?`).run(id);
+        db.prepare('UPDATE odigo_ai_providers SET credential_mode=? WHERE id=?').run(mode, id);
+        if (encrypted || action === 'remove' || mode !== oldMode) db.prepare(`UPDATE odigo_ai_providers
+            SET credential_ciphertext=?, credential_nonce=?, credential_tag=?, credential_version=? WHERE id=?`)
+            .run(encrypted?.ciphertext ?? null, encrypted?.nonce ?? null, encrypted?.tag ?? null, encrypted?.version ?? null, id);
+        if (changed || replacing || action === 'remove' || mode !== oldMode) db.prepare(`UPDATE odigo_ai_providers SET models_json='[]',
+            models_checked_at=NULL, last_check_at=NULL, last_check_status=NULL, last_check_latency_ms=NULL,
+            last_success_at=NULL WHERE id=?`).run(id);
         return result(existing ? 200 : 201, visible(read(id), global.default_provider_id));
     }
     async function check(actor, body, provider) {
@@ -249,12 +310,14 @@ export function openAiProviders(db, transaction, role, audit) {
         const { text, ...summary } = outcome;
         transaction(() => {
             const now = Date.now();
-            db.prepare(`UPDATE odigo_ai_providers SET last_check_at=?, last_check_status=?, last_check_latency_ms=?
-                WHERE id=? AND revision=?`).run(now, outcome.ok ? 'success' : 'failure', outcome.latency_ms, provider.id, provider.revision);
+            db.prepare(`UPDATE odigo_ai_providers SET last_check_at=?, last_check_status=?, last_check_latency_ms=?,
+                last_success_at=CASE WHEN ? THEN ? ELSE last_success_at END WHERE id=? AND revision=?`)
+                .run(now, outcome.ok ? 'success' : 'failure', outcome.latency_ms, Number(outcome.ok), now, provider.id, provider.revision);
             if (outcome.ok && !generate) db.prepare('UPDATE odigo_ai_providers SET models_json=?, models_checked_at=? WHERE id=? AND revision=?')
                 .run(JSON.stringify(outcome.models), now, provider.id, provider.revision);
         });
-        return result(200, { ...summary, ...(generate ? { model: summary.model ?? model } : {}) });
+        return result(200, { ...summary, secret_configured: visible(provider).secret_configured,
+            ...(generate ? { model: summary.model ?? model } : {}) });
     }
     async function action(actor, body) {
         if (role(actor) !== 'admin') return result(403);

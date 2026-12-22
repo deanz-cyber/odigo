@@ -8,7 +8,7 @@ import { maxAvatarId } from './radar-avatars.mjs';
 import { openOperations, operationsSchema, releasesSchema } from './operations/admin.mjs';
 import { accountTypeColumn, migrateBotAccounts } from './operations/bots.mjs';
 import { migrateAiMessaging, openAiMessaging } from './operations/ai-messaging.mjs';
-import { migrateAiProviders } from './operations/ai-providers.mjs';
+import { migrateAiProviders, migrateAiCredentials } from './operations/ai-providers.mjs';
 import { migrateLegacyUsers } from './radar-user-migration.mjs';
 
 export const profileFields = ['id', 'name', 'topic', 'avatar_id', 'visibility', ...Object.keys(filters)];
@@ -19,7 +19,7 @@ const availableBotOwners = `SELECT b.account_id FROM odigo_bot_profiles b
     JOIN odigo_ai_settings ai ON ai.id=1
     WHERE b.ai_enabled=1 AND json_extract(ai.config,'$.global_enabled')=1
     AND odigo_bot_available(b.schedule_settings,unixepoch('subsec')*1000)`;
-const schemaVersion = 9;
+const schemaVersion = 10;
 const validChannels = ['stable', 'beta', 'dev'];
 const validPlatforms = ['desktop', 'android', 'web', 'server', 'api'];
 const validArchitectures = ['x64', 'arm64', 'universal', 'all'];
@@ -315,6 +315,7 @@ export function openRadarStore(filename = databasePath(), { requireExisting = fa
         if (version < 7) migrateBotAccounts(db, version);
         if (version < 8) migrateAiProviders(db);
         if (version < 9) migrateAiMessaging(db);
+        if (version < 10) migrateAiCredentials(db);
         if (version !== schemaVersion) db.exec(`PRAGMA user_version = ${schemaVersion}`);
         db.exec('COMMIT; PRAGMA foreign_keys = ON;');
         if (migration) console.info('User migration:', JSON.stringify(migration));

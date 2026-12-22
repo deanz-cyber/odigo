@@ -2,9 +2,9 @@ import { lookup } from 'node:dns/promises';
 import { request as http } from 'node:http';
 import { request as https } from 'node:https';
 import { BlockList, isIPv4 } from 'node:net';
+import { resolveCredential } from './ai-credentials.mjs';
 
 export const modelPattern = /^[a-z\d][a-z\d._:/-]{0,149}$/i;
-export const secretPattern = /^ODIGO_AI_KEY_[A-Z0-9_]{1,64}$/;
 const blocked = new BlockList();
 for (const [address, bits] of [
     ['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8],
@@ -91,6 +91,9 @@ export function providerAdapter(provider) {
         const finish = data => ({ provider: provider.name, http_status, latency_ms: Math.round(performance.now() - start), ...data });
         try {
             const endpoint = providerUrl(provider.base_url);
+            const credential = resolveCredential(provider, endpoint.local);
+            if (credential.error) return finish({ ok: false, retry_safe: true, auth_status: 'not_ready', error: credential.error });
+            const { key } = credential;
             let address = '127.0.0.1';
             if (!endpoint.local) {
                 const addresses = await Promise.race([
@@ -101,11 +104,6 @@ export function providerAdapter(provider) {
                     return finish({ ok: false, retry_safe: true, error: 'Provider resolves to a blocked destination.' });
                 }
                 address = addresses[0].address;
-            }
-            const key = provider.secret_reference && secretPattern.test(provider.secret_reference)
-                ? process.env[provider.secret_reference] : null;
-            if ((!endpoint.local || provider.secret_reference) && !key) {
-                return finish({ ok: false, retry_safe: true, error: 'Provider credential is not configured.' });
             }
             const headers = { accept: 'application/json', 'accept-encoding': 'identity' };
             if (key) headers.authorization = 'Bearer ' + key;
@@ -118,14 +116,20 @@ export function providerAdapter(provider) {
             http_status = response.status;
             if (!response.ok) {
                 await response.body?.cancel();
-                const error = http_status === 401 || http_status === 403 ? 'Provider rejected authentication.'
-                    : http_status === 429 ? 'Provider rate limit reached.'
+                const rejected = http_status === 401 || http_status === 403;
+                const error = rejected ? 'API key rejected or lacks permission. Verify or replace the key.'
+                    : http_status === 402 ? 'Insufficient provider credits. Check the account balance or select a free model.'
+                    : http_status === 429 ? 'Provider rate limit reached. Retry later.'
+                    : payload && http_status === 404 ? 'Model unavailable or unsupported. Refresh models and check the model ID.'
+                    : payload && (http_status === 400 || http_status === 422) ? 'Provider rejected the request. Verify the model ID and supported settings.'
+                    : http_status >= 500 ? 'Provider unavailable. Retry later.'
                     : http_status >= 300 && http_status < 400 ? 'Provider redirects are not allowed.'
-                    : 'Provider returned an HTTP error.';
+                    : 'Provider returned an HTTP error. Verify the base URL and provider setup.';
                 const header = response.headers.get('retry-after');
                 const seconds = header && /^\d{1,10}$/.test(header) ? Number(header) : null;
                 const retryAt = seconds === null ? Date.parse(header ?? '') : Date.now() + seconds * 1000;
-                return finish({ ok: false, error, ...(Number.isFinite(retryAt) && { retry_at: retryAt }) });
+                return finish({ ok: false, auth_status: rejected ? 'rejected' : 'unverified', error,
+                    ...(Number.isFinite(retryAt) && { retry_at: retryAt }) });
             }
             const chunks = [];
             let size = 0;
@@ -142,7 +146,7 @@ export function providerAdapter(provider) {
                         if (normalized[field]?.includes(key)) normalized[field] = normalized[field].split(key).join('[redacted]');
                     }
                 }
-                return finish({ ok: true, ...normalized });
+                return finish({ ok: true, auth_status: key ? 'accepted' : 'not_required', ...normalized });
             }
             catch { return finish({ ok: false, error_code: 'invalid_provider_response', error: 'Invalid provider JSON or response structure.' }); }
         } catch {

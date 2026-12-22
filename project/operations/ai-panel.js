@@ -50,16 +50,27 @@ export function createAiViews({ element, button, api, table, row, inform, run })
             { min: 1, max: 100, step: 1, required: true });
         const priceIn = input(form, 'Input price (USD / million tokens)', provider?.input_price_per_million, 'number');
         const priceOut = input(form, 'Output price (USD / million tokens)', provider?.output_price_per_million, 'number');
-        const credential = input(form, provider?.secret_configured ? 'Key: Configured' : 'Key: Not configured', 'keep', 'select', {
-            options: [['keep', 'No change'], ['replace', 'Replace key'], ['remove', 'Remove key']],
+        const mode = input(form, 'Credential storage', provider?.credential_mode ?? 'database', 'select', {
+            options: [['database', 'Database (encrypted)'], ['environment', 'Environment variable (advanced)'],
+                ['none', 'No authentication (approved local providers only)']],
         });
+        form.append(element('p', provider?.secret_configured ? 'Credential: •••••••• (configured)' : 'Credential: not configured'));
+        const key = input(form, 'API Key', '', 'password', { maxLength: 4096 });
+        key.autocomplete = 'new-password';
+        const show = input(form, 'Show newly entered key', false, 'checkbox');
+        show.addEventListener('change', () => { key.type = show.checked ? 'text' : 'password'; });
         const reference = input(form, 'Server environment reference (ODIGO_AI_KEY_…)', '', 'text', { maxLength: 77 });
-        reference.parentElement.hidden = true;
-        credential.addEventListener('change', () => {
-            reference.parentElement.hidden = credential.value !== 'replace';
-            reference.required = credential.value === 'replace';
-        });
-        const actions = element('div', undefined, element('button', 'Save'), button('Close', () => dialog.close()));
+        const remove = input(form, 'Remove key on save', false, 'checkbox');
+        const save = element('button', 'Save provider');
+        function syncCredentialFields() {
+            key.parentElement.hidden = show.parentElement.hidden = mode.value !== 'database' || remove.checked;
+            reference.parentElement.hidden = mode.value !== 'environment' || remove.checked;
+            save.textContent = !remove.checked && (mode.value === 'database' ? key.value : mode.value === 'environment' && reference.value)
+                ? (provider?.secret_configured ? 'Replace key and save' : 'Save key and provider') : 'Save provider';
+        }
+        for (const control of [mode, key, reference, remove]) control.addEventListener('input', syncCredentialFields);
+        syncCredentialFields();
+        const actions = element('div', undefined, save, button('Close', () => dialog.close()));
         actions.className = 'actions';
         const error = element('p');
         error.setAttribute('role', 'alert');
@@ -67,16 +78,23 @@ export function createAiViews({ element, button, api, table, row, inform, run })
         form.addEventListener('submit', async event => {
             event.preventDefault();
             error.textContent = '';
-            const save = actions.firstElementChild;
+            if (remove.checked && !window.confirm('Remove the saved provider credential?')) return;
             save.disabled = true;
             try {
+                const apiKey = !remove.checked && mode.value === 'database' ? key.value.trim() : undefined;
+                const envReference = !remove.checked && mode.value === 'environment' ? reference.value.trim() : undefined;
+                key.value = '';
+                show.checked = false;
+                key.type = 'password';
+                syncCredentialFields();
                 await post(provider ? 'edit' : 'create', {
                     id: provider?.id, revision: provider?.revision, name: name.value, base_url: base.value,
                     default_model: model.value.trim() || null, enabled: enabled.checked, timeout_ms: timeout.valueAsNumber,
                     max_concurrent_requests: concurrency.valueAsNumber,
                     input_price_per_million: priceIn.value === '' ? null : priceIn.valueAsNumber,
                     output_price_per_million: priceOut.value === '' ? null : priceOut.valueAsNumber,
-                    credential_action: credential.value, secret_reference: credential.value === 'replace' ? reference.value.trim() : undefined,
+                    credential_mode: mode.value, credential_action: remove.checked ? 'remove' : apiKey || envReference ? 'replace' : 'keep',
+                    confirm_remove: remove.checked, api_key: apiKey, secret_reference: envReference,
                 });
             } catch (failure) {
                 error.textContent = failure.message;
@@ -131,8 +149,10 @@ export function createAiViews({ element, button, api, table, row, inform, run })
                 const checked = provider.last_check_at
                     ? provider.last_check_status + ' · ' + provider.last_check_latency_ms + ' ms · ' + new Date(provider.last_check_at).toLocaleString()
                     : 'Not checked';
+                const lastSuccess = provider.last_success_at ? ' · Last success: ' + new Date(provider.last_success_at).toLocaleString() : '';
                 row(body, [provider.name, state + (provider.is_default ? ' · Default' : ''), provider.default_model ?? '',
-                    provider.secret_configured ? 'Configured' : 'Not configured', checked, actions]);
+                    provider.secret_configured ? '•••••••• Configured' : provider.credential_mode === 'none' ? 'No authentication' : 'Not configured',
+                    checked + lastSuccess, actions]);
             }
         }
         async function check(provider, action, model) {
@@ -140,6 +160,9 @@ export function createAiViews({ element, button, api, table, row, inform, run })
             result.replaceChildren(element('h3', outcome.ok ? 'Check succeeded' : 'Check failed'),
                 element('p', [outcome.provider, outcome.model, outcome.http_status && 'HTTP ' + outcome.http_status,
                     outcome.latency_ms + ' ms', outcome.error].filter(Boolean).join(' · ')));
+            const auth = { accepted: 'accepted', rejected: 'rejected', not_required: 'not required', not_ready: 'not ready' };
+            result.append(element('p', 'Credential: ' + (outcome.secret_configured ? 'configured' : 'not configured') +
+                ' · Authentication: ' + (auth[outcome.auth_status] ?? 'unverified')));
             if (action === 'generation_check') {
                 result.append(element('p', 'Input / output / total tokens: ' +
                     [outcome.input_tokens, outcome.output_tokens, outcome.total_tokens].map(value => value ?? 'unknown').join(' / ') +
