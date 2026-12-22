@@ -194,14 +194,32 @@ export function providerAdapter(provider) {
             if (typeof model !== 'string' || !modelPattern.test(model)) throw new Error('Invalid model.');
             return call('/chat/completions', { model, messages, temperature, max_tokens: maximum_output_tokens, stream: false }, data => {
                 const choice = data?.choices?.[0];
-                if (typeof choice?.message?.content !== 'string' ||
-                    (choice.finish_reason != null && typeof choice.finish_reason !== 'string')) throw new Error('Invalid completion.');
-                const input_tokens = tokens(data.usage?.prompt_tokens);
-                const output_tokens = tokens(data.usage?.completion_tokens);
-                return {
-                    text: choice.message.content, model: typeof data.model === 'string' && modelPattern.test(data.model) ? data.model : model,
-                    input_tokens, output_tokens, total_tokens: tokens(data.usage?.total_tokens),
+                const input_tokens = tokens(data?.usage?.prompt_tokens);
+                const output_tokens = tokens(data?.usage?.completion_tokens);
+                const usage = {
+                    input_tokens, output_tokens, total_tokens: tokens(data?.usage?.total_tokens),
                     estimated_cost: estimateCost(provider, input_tokens, output_tokens),
+                };
+                const providerError = data?.error ?? choice?.error;
+                if (providerError || choice?.finish_reason === 'error') {
+                    const code = String(providerError?.code ?? '');
+                    const error = code === '401' || code === '403' ? 'API key rejected or lacks permission.'
+                        : code === '402' ? 'Insufficient provider credits.'
+                        : code === '429' ? 'Provider or model rate limit reached. Retry later.'
+                        : code === '404' ? 'Model unavailable. Check the model ID or try another model.'
+                        : 'Model failed to generate a reply. Retry or try another model.';
+                    return { ...usage, ok: false, auth_status: code === '401' || code === '403' ? 'rejected' : 'unverified',
+                        error_code: 'provider_generation_failed', error };
+                }
+                if (!choice?.message || (choice.finish_reason != null && typeof choice.finish_reason !== 'string') ||
+                    (choice.message.content != null && typeof choice.message.content !== 'string')) throw new Error('Invalid completion.');
+                const text = choice.message.content;
+                if (!text?.trim()) return { ...usage, ok: false, error_code: 'empty_completion',
+                    error: choice.finish_reason === 'length'
+                        ? 'Model reached the output token limit without returning text. Increase the limit or try another model.'
+                        : 'Model returned no visible text. Retry or try another model.' };
+                return {
+                    ...usage, text, model: typeof data.model === 'string' && modelPattern.test(data.model) ? data.model : model,
                     finish_reason: choice.finish_reason ?? null,
                 };
             });

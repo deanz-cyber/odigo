@@ -294,15 +294,17 @@ export function openAiProviders(db, transaction, role, audit) {
         const generate = body.action === 'generation_check';
         const model = generate ? (body.model || provider.default_model) : null;
         if (generate && (typeof model !== 'string' || !modelPattern.test(model))) return bad('Enter a valid check model.');
+        // The free router can select reasoning models whose hidden tokens share the output limit.
+        const checkOutputLimit = provider.base_url === 'https://openrouter.ai/api/v1' && model === 'openrouter/free' ? 256 : 32;
         const request = { providerId: provider.id, model, category: generate ? 'generation_check' : 'model_discovery',
-            inputTokenCeiling: 1024, outputTokenCeiling: 32 };
+            inputTokenCeiling: 1024, outputTokenCeiling: checkOutputLimit };
         const reservation = reserveUsage(request);
         if (reservation.error) return result(409, reservation);
         audit.run(Date.now(), actor, 'ai.' + body.action, provider.id, '{}');
         let outcome;
         try {
             const adapter = providerAdapter({ ...provider, timeout_ms: Math.min(provider.timeout_ms, global.request_timeout_ms) });
-            outcome = generate ? await adapter.generateResponse({ model, temperature: 0, maximum_output_tokens: 32,
+            outcome = generate ? await adapter.generateResponse({ model, temperature: 0, maximum_output_tokens: checkOutputLimit,
                 messages: [{ role: 'user', content: 'Reply with OK.' }] }) : await adapter.checkConnection();
         } finally {
             settleUsage(reservation.id, generate ? outcome ?? {} : { ...outcome, estimated_cost: 0 });
