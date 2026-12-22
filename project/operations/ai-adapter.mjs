@@ -71,9 +71,7 @@ function pinnedDispatcher(address) {
 }
 
 function tokens(value) {
-    if (value == null) return null;
-    if (!Number.isSafeInteger(value) || value < 0) throw new Error('Invalid token usage.');
-    return value;
+    return Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
 export function estimateCost(provider, input, output) {
     if ([input, output, provider.input_price_per_million, provider.output_price_per_million].some(value => value == null)) return null;
@@ -131,6 +129,13 @@ export function providerAdapter(provider) {
                 return finish({ ok: false, auth_status: rejected ? 'rejected' : 'unverified', error,
                     ...(Number.isFinite(retryAt) && { retry_at: retryAt }) });
             }
+            const mime = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
+            const unexpectedStream = { ok: false, error_code: 'unexpected_provider_stream',
+                error: 'Provider returned an event stream instead of a JSON response. Verify that it supports stream: false.' };
+            if (mime === 'text/event-stream' || mime === 'application/x-ndjson' || mime === 'application/ndjson') {
+                await response.body?.cancel();
+                return finish(unexpectedStream);
+            }
             const chunks = [];
             let size = 0;
             for await (const chunk of response.body ?? []) {
@@ -138,8 +143,17 @@ export function providerAdapter(provider) {
                 if (size > 2 * 1024 * 1024) return finish({ ok: false, error: 'Provider response exceeded the size limit.' });
                 chunks.push(chunk);
             }
+            let data;
             try {
-                const normalized = normalize(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+                const body = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)).trimStart();
+                if (/^(?:data:|event:|id:|retry:|:)/.test(body)) return finish(unexpectedStream);
+                if (!body) return finish({ ok: false, error_code: 'empty_provider_body', error: 'Provider returned an empty HTTP response.' });
+                data = JSON.parse(body);
+            } catch {
+                return finish({ ok: false, error_code: 'invalid_provider_json', error: 'Provider response was not valid UTF-8 JSON.' });
+            }
+            try {
+                const normalized = normalize(data);
                 if (key) {
                     if (normalized.models) normalized.models = normalized.models.filter(model => !model.includes(key));
                     for (const field of ['text', 'model', 'finish_reason']) {
@@ -148,7 +162,7 @@ export function providerAdapter(provider) {
                 }
                 return finish({ ok: true, auth_status: key ? 'accepted' : 'not_required', ...normalized });
             }
-            catch { return finish({ ok: false, error_code: 'invalid_provider_response', error: 'Invalid provider JSON or response structure.' }); }
+            catch { return finish({ ok: false, error_code: 'invalid_provider_response', error: 'Provider JSON did not match the expected API response.' }); }
         } catch {
             return finish({ ok: false, retry_safe: !dispatched,
                 error_code: abort.signal.aborted ? 'provider_timeout' : 'provider_connection_failed',
@@ -193,7 +207,7 @@ export function providerAdapter(provider) {
         generateResponse({ model, messages, temperature, maximum_output_tokens }) {
             if (typeof model !== 'string' || !modelPattern.test(model)) throw new Error('Invalid model.');
             return call('/chat/completions', { model, messages, temperature, max_tokens: maximum_output_tokens, stream: false }, data => {
-                const choice = data?.choices?.[0];
+                const choice = Array.isArray(data?.choices) ? data.choices[0] : undefined;
                 const input_tokens = tokens(data?.usage?.prompt_tokens);
                 const output_tokens = tokens(data?.usage?.completion_tokens);
                 const usage = {
@@ -211,9 +225,25 @@ export function providerAdapter(provider) {
                     return { ...usage, ok: false, auth_status: code === '401' || code === '403' ? 'rejected' : 'unverified',
                         error_code: 'provider_generation_failed', error };
                 }
-                if (!choice?.message || (choice.finish_reason != null && typeof choice.finish_reason !== 'string') ||
-                    (choice.message.content != null && typeof choice.message.content !== 'string')) throw new Error('Invalid completion.');
-                const text = choice.message.content;
+                const invalid = error => ({ ...usage, ok: false, auth_status: 'unverified',
+                    error_code: 'invalid_completion_structure', error });
+                if (!choice || typeof choice !== 'object') return invalid('Chat completion JSON did not contain a choice.');
+                if (choice.delta || data.object === 'chat.completion.chunk') return invalid('Provider returned a streaming completion chunk despite stream: false.');
+                const message = choice.message;
+                if (!message || typeof message !== 'object' || Array.isArray(message) ||
+                    (message.role != null && message.role !== 'assistant')) return invalid('Chat completion choice did not contain an assistant message.');
+                if (choice.finish_reason != null && typeof choice.finish_reason !== 'string') {
+                    return invalid('Chat completion finish_reason was not a string or null.');
+                }
+                let text = message.content;
+                if (Array.isArray(text)) {
+                    if (!text.every(part => part?.type === 'text' && typeof part.text === 'string')) {
+                        return invalid('Assistant content contained an unsupported or malformed text part.');
+                    }
+                    text = text.map(part => part.text).join('');
+                } else if (!Object.hasOwn(message, 'content') || (text !== null && typeof text !== 'string')) {
+                    return invalid('Assistant message.content was missing or had an unsupported type.');
+                }
                 if (!text?.trim()) return { ...usage, ok: false, error_code: 'empty_completion',
                     error: choice.finish_reason === 'length'
                         ? 'Model reached the output token limit without returning text. Increase the limit or try another model.'
