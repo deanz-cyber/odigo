@@ -14,7 +14,7 @@ export function assetUrl(path: string) {
 
 export type Person = {
     id: string; name: string; avatar_id: number | null; status: string;
-    demo?: boolean; site?: string; topic?: string; mood?: string; gender?: string;
+    site?: string; topic?: string; mood?: string; gender?: string;
 };
 export type ContactGroup = { id: string; name: string; members: string[] };
 export type Account = Person & { token: string; visibility: number; intention: string };
@@ -63,14 +63,6 @@ const englishLabels = new Map<string, string>([
 
 export function label(value = '') {
     return value ? (englishLabels.get(value.normalize('NFC').trim()) ?? 'Not specified') : '';
-}
-
-const legacyDemoReply = 'Ovo je probni odgovor iz demo profila.';
-export function messageBody(message: Message) {
-    if (/^demo-[1-4]$/.test(message.from) && message.text === legacyDemoReply) {
-        return 'This is an automated reply from a demo profile.';
-    }
-    return message.text;
 }
 
 export const filterLabels: Record<keyof typeof filters, string> = {

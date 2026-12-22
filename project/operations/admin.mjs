@@ -1,4 +1,8 @@
 import { readFileSync } from 'node:fs';
+import { filters, finderVisibility, topics } from '../radar-filters.mjs';
+import { maxAvatarId } from '../radar-avatars.mjs';
+import { mobileMoods, mobileIntentions } from '../radar-mobile-options.mjs';
+import { hashPassword, normalizeEmail } from '../radar-auth.mjs';
 import { notifyAndroidRelease } from './firebase-push.mjs';
 import { openReleases } from './releases.mjs';
 
@@ -98,7 +102,7 @@ export const endpointPolicies = {
     'POST /api/logout': [],
     'POST /api/session': ['sessionIdleMinutes'],
     'POST /api/updates': ['pollSeconds', 'pollCheckMs', 'presenceWriteSeconds'],
-    'POST /api/sync': ['messagePageSize', 'demoProfiles'],
+    'POST /api/sync': ['messagePageSize'],
     'POST /api/history': ['messagePageSize'],
     'POST /api/read': [],
     'POST /api/archive': [],
@@ -106,8 +110,8 @@ export const endpointPolicies = {
     'POST /api/mobile/groups': [],
     'POST /api/presence': [],
     'POST /api/mobile/presence': [],
-    'POST /api/radar': ['demoProfiles'],
-    'POST /api/messages': ['messageMaxLength', 'demoMessaging'],
+    'POST /api/radar': [],
+    'POST /api/messages': ['messageMaxLength'],
     'GET /api/backend-status': [],
     'GET /api/site': ['siteName', 'headline', 'intro', 'registration'],
     'GET /api/admin/session': [],
@@ -135,10 +139,18 @@ export const endpointPolicies = {
 };
 const memberSelect = `
     SELECT a.id, a.email, p.name, a.created_at AS createdAt,
-    a.disabled, coalesce(r.role, 'member') AS role
+    a.disabled, a.is_demo, a.ai_enabled, coalesce(r.role, 'member') AS role
     FROM accounts a JOIN profiles p ON p.id = a.id
     LEFT JOIN odigo_admin_roles r ON r.account_id = a.id
 `;
+
+const profileOptions = Object.fromEntries(Object.entries(filters).map(([key, [label, , values]]) => [
+    key, { label, values: ['site', 'mood', 'status'].includes(key) ? values : ['', ...values] },
+]));
+profileOptions.mood.values = [...new Set([...profileOptions.mood.values, ...mobileMoods.map(([value]) => value)])];
+profileOptions.intention.values = [...new Set([...profileOptions.intention.values, ...mobileIntentions.map(([value]) => value)])];
+profileOptions.topic = { label: 'Topic', values: topics };
+profileOptions.visibility = { label: 'Radar visibility', values: Object.values(finderVisibility) };
 
 function usable(key, value) {
     if (!Object.hasOwn(definitions, key)) return false;
@@ -224,13 +236,16 @@ export function openOperations(db, transaction, bumpPresence) {
         },
         users(search, after) {
             const rows = db.prepare(`${memberSelect}
-                WHERE a.id > ? AND (instr(lower(a.email), lower(?)) > 0 OR instr(lower(p.name), lower(?)) > 0)
+                WHERE a.id > ? AND (instr(lower(coalesce(a.email, '')), lower(?)) > 0 OR instr(lower(p.name), lower(?)) > 0)
                 ORDER BY a.id LIMIT ?`).all(after, search, search, pageSize + 1);
             return { users: rows.slice(0, pageSize), next: rows.length > pageSize ? rows[pageSize - 1].id : null };
         },
         userDetails(id) {
             const user = findMember.get(id);
-            return user ? { status: 200, data: user } : { status: 404 };
+            if (!user) return { status: 404 };
+            const profile = db.prepare(`SELECT ${Object.keys(profileOptions).join(', ')}, avatar_id
+                FROM profiles WHERE id = ?`).get(id);
+            return { status: 200, data: { ...user, profile, profileOptions, maxAvatarId } };
         },
         impersonate(actor, id, createSession) {
             if (typeof id !== 'string' || !id || id.length > 36) return { status: 400 };
@@ -244,17 +259,36 @@ export function openOperations(db, transaction, bumpPresence) {
                 return { status: 200, data: { token } };
             });
         },
-        updateUser(actor, { id, disabled, role: nextRole, revoke }) {
-            if (typeof id !== 'string' || id === actor
+        async updateUser(actor, { id, disabled, role: nextRole, revoke, is_demo, ai_enabled, profile, password }) {
+            const edit = profile !== undefined || is_demo !== undefined || ai_enabled !== undefined || password !== undefined;
+            if ([is_demo, ai_enabled].some(value => value !== undefined && typeof value !== 'boolean')) return { status: 400 };
+            if (profile !== undefined && (!profile || typeof profile !== 'object' || Array.isArray(profile) ||
+                Object.entries(profile).some(([field, value]) => {
+                    if (field === 'name') return typeof value !== 'string' || !value.trim() || value.trim().length > 32 || value.includes('\0');
+                    if (field === 'email') return value !== null && (typeof value !== 'string' || value.length > 254 ||
+                        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizeEmail(value)));
+                    if (field === 'avatar_id') return value !== null && (!Number.isInteger(value) || value < 1 || value > maxAvatarId);
+                    return !Object.hasOwn(profileOptions, field) || !profileOptions[field].values.includes(value);
+                }))) return { status: 400 };
+            if (typeof id !== 'string' || (id === actor && (disabled !== undefined || nextRole !== undefined || revoke))
                 || (disabled !== undefined && typeof disabled !== 'boolean')
                 || (nextRole !== undefined && !roles.includes(nextRole))
                 || (revoke !== undefined && revoke !== true)
-                || (disabled === undefined && nextRole === undefined && !revoke)) return { status: 400 };
+                || (disabled === undefined && nextRole === undefined && !revoke && !edit)) return { status: 400 };
+            let passwordHash;
+            if (password !== undefined) {
+                if (role(actor) !== 'admin') return { status: 403 };
+                const minimum = settings().values.passwordMinLength;
+                if (typeof password !== 'string' || !password.trim() || password.length < minimum || password.length > 128) {
+                    return { status: 400, data: { error: `Password must be between ${minimum} and 128 characters.` } };
+                }
+                passwordHash = await hashPassword(password);
+            }
             return transaction(() => {
                 const actorRole = role(actor);
                 const target = findMember.get(id);
                 if (!target) return { status: 404 };
-                if (actorRole !== 'admin' && (actorRole !== 'operator' || target.role !== 'member' || nextRole !== undefined)) {
+                if (actorRole !== 'admin' && (actorRole !== 'operator' || target.role !== 'member' || nextRole !== undefined || edit)) {
                     return { status: 403 };
                 }
                 if (target.role === 'admin') {
@@ -262,11 +296,33 @@ export function openOperations(db, transaction, bumpPresence) {
                         WHERE r.role='admin' AND a.disabled=0 AND a.id<>?`).get(id);
                     if (!other && (disabled === true || (nextRole !== undefined && nextRole !== 'admin'))) return { status: 409 };
                 }
+                if (edit) {
+                    const { email, ...fields } = profile ?? {};
+                    if (passwordHash && !(email === undefined ? target.email : email)) {
+                        return { status: 400, data: { error: 'Set the account email before assigning a password.' } };
+                    }
+                    if (email !== undefined) {
+                        const address = email === null ? null : normalizeEmail(email);
+                        if (db.prepare('SELECT 1 FROM accounts WHERE email = ? AND id <> ?').get(address, id)) {
+                            return { status: 409, data: { error: 'Email is already in use.' } };
+                        }
+                        db.prepare('UPDATE accounts SET email = ? WHERE id = ?').run(address, id);
+                    }
+                    if (Object.hasOwn(fields, 'name')) fields.name = fields.name.trim();
+                    const keys = Object.keys(fields);
+                    if (keys.length) db.prepare(`UPDATE profiles SET ${keys.map(key => key + ' = ?').join(', ')} WHERE id = ?`)
+                        .run(...Object.values(fields), id);
+                    db.prepare(`UPDATE accounts SET is_demo = ?, ai_enabled = ? WHERE id = ?`)
+                        .run(Number(is_demo ?? target.is_demo), Number(ai_enabled ?? target.ai_enabled), id);
+                    if (passwordHash) db.prepare('UPDATE accounts SET password_hash = ? WHERE id = ?').run(passwordHash, id);
+                }
                 if (disabled !== undefined) db.prepare('UPDATE accounts SET disabled=? WHERE id=?').run(Number(disabled), id);
                 if (nextRole === 'member') db.prepare('DELETE FROM odigo_admin_roles WHERE account_id=?').run(id);
                 else if (nextRole) changeRole.run(id, nextRole);
-                if (revoke || disabled === true || (nextRole && nextRole !== target.role)) {
+                if (passwordHash || revoke || disabled === true || (nextRole && nextRole !== target.role)) {
                     revokeSessions(id);
+                }
+                if (edit || revoke || disabled === true || (nextRole && nextRole !== target.role)) {
                     bumpPresence.run(id, Date.now() - settings().values.sessionIdleMinutes * 60_000);
                 }
                 const after = findMember.get(id);
@@ -274,6 +330,9 @@ export function openOperations(db, transaction, bumpPresence) {
                     before: { disabled: Boolean(target.disabled), role: target.role },
                     after: { disabled: Boolean(after.disabled), role: after.role },
                     revoke: Boolean(revoke),
+                    profileFields: Object.keys(profile ?? {}),
+                    is_demo, ai_enabled,
+                    passwordChanged: passwordHash ? true : undefined,
                 }));
                 return { status: 200, data: after };
             });
@@ -319,7 +378,7 @@ export async function serveAdmin({ request, response, url, operations, actor, se
             break;
         }
         case 'PATCH /api/admin/users':
-            result = operations.updateUser(actor, await jsonBody(request));
+            result = await operations.updateUser(actor, await jsonBody(request));
             break;
         case 'GET /api/admin/settings':
             return send(response, 200, { ...operations.settings(), definitions });

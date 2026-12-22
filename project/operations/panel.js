@@ -114,7 +114,8 @@ async function users(version) {
     title.id = 'account-details-title';
     const fields = element('dl');
     const close = button('Close', () => details.close());
-    const details = element('dialog', undefined, title, fields, close);
+    const editor = element('div');
+    const details = element('dialog', undefined, title, fields, editor, close);
     details.id = 'account-details';
     details.className = 'panel account-details';
     details.setAttribute('aria-labelledby', title.id);
@@ -152,12 +153,90 @@ async function users(version) {
                         Email: selected.email ?? '—',
                         Role: selected.role,
                         Status: selected.disabled ? 'Suspended' : 'Active',
+                        'Demo account': selected.is_demo ? 'Yes' : 'No',
+                        'AI enabled': selected.ai_enabled ? 'Yes' : 'No',
                         'Account ID': selected.id,
                         'Created at': new Date(selected.createdAt).toLocaleString(),
                     };
                     fields.replaceChildren(...Object.entries(values).flatMap(([label, value]) => [
                         element('dt', label), element('dd', value),
                     ]));
+                    editor.replaceChildren();
+                    if (account.role === 'admin') {
+                        const edit = element('form');
+                        const original = { ...selected.profile, name: selected.name, email: selected.email };
+                        const controls = new Map();
+                        function field(key, label, control, value) {
+                            control.value = value ?? '';
+                            controls.set(key, control);
+                            edit.append(element('label', label, control));
+                        }
+                        for (const key of ['name', 'email', 'avatar_id']) {
+                            const control = element('input');
+                            control.type = { name: 'text', email: 'email', avatar_id: 'number' }[key];
+                            if (key === 'name') {
+                                control.required = true;
+                                control.maxLength = 32;
+                            }
+                            if (key === 'avatar_id') {
+                                control.min = 1;
+                                control.max = selected.maxAvatarId;
+                            }
+                            field(key, { name: 'Name', email: 'Email', avatar_id: 'Gallery avatar ID' }[key], control, original[key]);
+                        }
+                        for (const [key, { label, values }] of Object.entries(selected.profileOptions)) {
+                            const control = element('select');
+                            for (const value of new Set([...values, original[key]])) {
+                                const option = element('option', key === 'visibility'
+                                    ? (value === 1 ? 'Visible' : 'Hidden') : value || 'Not specified');
+                                option.value = value;
+                                control.append(option);
+                            }
+                            field(key, label, control, original[key]);
+                        }
+                        const password = element('input');
+                        password.type = 'password';
+                        password.autocomplete = 'new-password';
+                        password.maxLength = 128;
+                        edit.append(element('label', 'New password (optional)', password));
+                        const flags = { is_demo: element('input'), ai_enabled: element('input') };
+                        for (const [key, control] of Object.entries(flags)) {
+                            control.type = 'checkbox';
+                            control.checked = Boolean(selected[key]);
+                            edit.append(element('label', key === 'is_demo' ? 'Demo account' : 'AI enabled', control));
+                        }
+                        const error = element('p');
+                        error.setAttribute('role', 'alert');
+                        const save = element('button', 'Save profile');
+                        edit.append(error, save);
+                        edit.addEventListener('submit', async event => {
+                            event.preventDefault();
+                            const profile = {};
+                            for (const [key, control] of controls) {
+                                let value = control.value;
+                                if (key === 'avatar_id' || key === 'visibility') value = value === '' ? null : Number(value);
+                                if (key === 'email' && !value) value = null;
+                                if (value !== original[key]) profile[key] = value;
+                            }
+                            const patch = Object.keys(profile).length ? { profile } : {};
+                            if (password.value) patch.password = password.value;
+                            for (const [key, control] of Object.entries(flags)) {
+                                if (control.checked !== Boolean(selected[key])) patch[key] = control.checked;
+                            }
+                            if (!Object.keys(patch).length) return details.close();
+                            save.disabled = true;
+                            error.textContent = '';
+                            try {
+                                await change(patch);
+                                if (call === detailsVersion) details.close();
+                            } catch (failure) {
+                                error.textContent = failure.message;
+                            } finally {
+                                save.disabled = false;
+                            }
+                        });
+                        editor.append(edit);
+                    }
                     details.showModal();
                 });
             });

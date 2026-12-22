@@ -21,12 +21,6 @@ import { pages, renderLanding, renderPage, sitemap, robots } from './operations/
 const loopback = '127.0.0.1';
 const port = Number(process.env.RADAR_PORT ?? 18765);
 const odigoFolder = process.env.ODIGO_FOLDER ?? 'C:\\tmp\\Odigo';
-const demoProfiles = [
-    { id: 'demo-1', name: 'Lana', mood: 'Spremna za razgovor', site: 'retro.example', topic: 'Druženje', age: '25–34', gender: 'Ženski', region: 'Srbija', language: 'Srpski', occupation: 'Umetnost', status: 'Dostupan', intention: 'Upoznavanje', zodiac: 'Vaga', demo: true },
-    { id: 'demo-2', name: 'Milan', mood: 'Sluša muziku', site: 'retro.example', topic: 'Muzika', age: '35–49', gender: 'Muški', region: 'Srbija', language: 'Srpski', occupation: 'Tehnologija', status: 'Dostupan', intention: 'Razgovor', zodiac: 'Lav', demo: true },
-    { id: 'demo-3', name: 'Iva', mood: 'Istražuje internet', site: 'radio.example', topic: 'Internet', age: '25–34', gender: 'Ženski', region: 'Mađarska', language: 'Mađarski', occupation: 'Tehnologija', status: 'Dostupan', intention: 'Savet', zodiac: 'Vodolija', demo: true },
-    { id: 'demo-4', name: 'Nikola', mood: 'Tu sam', site: 'retro.example', topic: 'Igre', age: '18–24', gender: 'Muški', region: 'Srbija', language: 'Srpski', occupation: 'Učenik / student', status: 'Dostupan', intention: 'Igranje', zodiac: 'Bik', demo: true },
-];
 let database;
 const store = () => database ??= openRadarStore();
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
@@ -105,25 +99,14 @@ function publicProfile({ id, name, mood, site, topic, status, gender, avatar_id 
     return { id, name, mood, site, topic, status, gender, avatar_id, demo: Boolean(demo) };
 }
 
-function activePeople() {
-    return [...(settings().demoProfiles ? demoProfiles : []), ...store().activePeople()];
-}
-
 function readMessages(owner, before, peer) {
     const { rows, historyBefore } = store().messages(owner, before, peer);
     const messages = rows.map(message => {
-        const demo = demoProfiles.find(person => person.id === message.demo_peer);
         const { id, body: text, created_at } = message;
         const at = new Date(created_at).toISOString();
-        if (message.demo_reply) {
-            return {
-                id, text, at, from: demo.id, fromName: demo.name, fromAvatar: null,
-                to: message.sender_id, toName: message.sender_name, toAvatar: message.sender_avatar,
-            };
-        }
         return {
             id, text, at, from: message.sender_id, fromName: message.sender_name, fromAvatar: message.sender_avatar,
-            to: demo?.id ?? message.recipient_id, toName: demo?.name ?? message.recipient_name,
+            to: message.recipient_id, toName: message.recipient_name,
             toAvatar: message.recipient_avatar,
         };
     });
@@ -131,8 +114,7 @@ function readMessages(owner, before, peer) {
 }
 
 function validPeer(peer, owner) {
-    return typeof peer === 'string' && peer !== owner &&
-        (uuid.test(peer) || demoProfiles.some(person => person.id === peer));
+    return typeof peer === 'string' && peer !== owner && uuid.test(peer);
 }
 
 async function jsonBody(request) {
@@ -407,11 +389,11 @@ async function handleRequest(request, response, publicOrigin) {
             store().touchPresence(session.id);
             const snapshot = store().readSnapshot(() => ({
                 ...readMessages(session.id),
-                people: activePeople().map(publicProfile),
+                people: store().activePeople().map(publicProfile),
                 archived: store().archived(session.id),
                 unread: store().unread(session.id).map(row => ({
                     ...row,
-                    name: row.name ?? demoProfiles.find(person => person.id === row.peer)?.name,
+                    name: row.name,
                 })),
             }));
             return send(response, 200, snapshot);
@@ -499,7 +481,7 @@ async function handleRequest(request, response, publicOrigin) {
             const requestedTopics = Array.isArray(data.topics) ? topics.filter(topic => data.topics.includes(topic)) : [];
             const criteria = Object.entries(filters).filter(([key, [, , options]]) =>
                 options.includes(data[key]) || mobileOptions[key]?.includes(data[key]));
-            const matches = activePeople().filter(person => person.id !== session.id &&
+            const matches = store().activePeople().filter(person => person.id !== session.id &&
                 (data.includeDemo !== false || !person.demo) &&
                 (!requestedTopics.length || requestedTopics.includes(person.topic)) &&
                 criteria.every(([key]) => person[key] === data[key]));
@@ -511,9 +493,6 @@ async function handleRequest(request, response, publicOrigin) {
             const text = typeof data.text === 'string' ? data.text.trim() : '';
             if (text.length > config.messageMaxLength || text.includes('\0')) {
                 return send(response, 400, { error: `Enter at most ${config.messageMaxLength} characters.` });
-            }
-            if (demoProfiles.some(person => person.id === data.to) && !config.demoMessaging) {
-                return send(response, 403, { error: 'Demo messaging is disabled.' });
             }
             if (!text || !validPeer(data.to, session.id)) {
                 return send(response, 400, { error: 'Izaberi sagovornika i unesi poruku.' });
@@ -543,6 +522,7 @@ export function createPublicServer(address) {
     if (origin.protocol !== 'https:' || origin.href !== origin.origin + '/') {
         throw new Error('RADAR_PUBLIC_ORIGIN mora biti osnovna HTTPS adresa Radar Chata.');
     }
+    database ??= openRadarStore(undefined, { requireExisting: true });
     const server = http.createServer((request, response) => handleRequest(request, response, origin));
 
     server.once('close', () => {

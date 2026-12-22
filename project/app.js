@@ -496,7 +496,7 @@ function personButton(person, radar = false) {
         button.dataset.radarContext = 'search';
     }
     button.setAttribute('aria-pressed', String(selected?.id === person.id));
-    const label = person.demo ? `${person.name}, demo profil` : person.name;
+    const label = person.name;
     button.setAttribute('aria-label', radar ? `${label}, status ${person.status ?? 'nepoznat'}` : label);
     const details = document.createElement('span');
     const name = document.createElement('strong');
@@ -504,7 +504,7 @@ function personButton(person, radar = false) {
     details.append(name);
     if (!radar) {
         const description = document.createElement('small');
-        description.textContent = [person.mood, person.topic, person.demo ? 'Demo' : '']
+        description.textContent = [person.mood, person.topic]
             .filter(Boolean).join(' · ');
         details.append(description);
     }

@@ -21,6 +21,8 @@ Na prvom hostu `RADAR_PUBLIC_ORIGIN` je `https://odigo.run.place`. `RADAR_DB_PAT
 
 Prvi admin se dodeljuje postojećem aktivnom nalogu komandom ispod, u istom okruženju u kojem je postavljen `RADAR_DB_PATH`. Dodela opoziva prethodne sesije tog naloga. Od tog trenutka admin dodeljuje uloge iz panela.
 
+Pri prvom pokretanju sa šemom v6, server atomarno migrira postojeću bazu i beleži broj uklonjenih i preostalih naloga. U Admin → Users administratori mogu da izmene profil i oznake naloga, postave email i lozinku ili se prijave kao korisnik.
+
 ```sh
 node operations/bootstrap.mjs email-postojeceg-admina@example.com
 ```
@@ -29,7 +31,7 @@ node operations/bootstrap.mjs email-postojeceg-admina@example.com
 
 - **Overview** prikazuje ukupan broj naloga, suspendovane naloge, naloge sa važećom sesijom, broj kontakata i poruka.
 - **Accounts** pretražuje naloge i omogućava suspendovanje, aktiviranje, prekid sesija i promenu uloge. Operater može da upravlja običnim nalozima. Administrator upravlja ulogama, podešavanjima i evidencijom izmena.
-- **Settings** menja tekst landing stranice, registraciju, demo profile i poruke, broj poruka po strani, trajanje sesije, long polling, interval prisustva i pravila prijavljivanja. Podrazumevane vrednosti su u `operations/settings.json`. Promene iz panela su u bazi i važe za nove zahteve bez restarta.
+- **Settings** menja tekst landing stranice, registraciju, pravila za poruke, broj poruka po strani, trajanje sesije, long polling, interval prisustva i pravila prijavljivanja. Podrazumevane vrednosti su u `operations/settings.json`. Promene iz panela su u bazi i važe za nove zahteve bez restarta.
 - **API** prikazuje postojeće rute i operativne postavke koje na njih utiču.
 - **Audit log** prikazuje vreme, nalog izvršioca, cilj i izmenu. Pregled je dostupan administratoru.
 

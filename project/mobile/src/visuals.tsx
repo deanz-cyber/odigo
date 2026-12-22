@@ -111,7 +111,7 @@ export function RadarFace({ people, scanning, select, compact }: { compact?: boo
         {scanning && <div ref={beam} className="beam" aria-hidden="true" />}
         <span className="radar-center" aria-hidden="true">Ø</span>
         {people.map((person, index) => <button type="button" key={person.id}
-            aria-label={person.demo ? `${person.name} (demo)` : person.name}
+            aria-label={person.name}
             aria-description={label(person.status)}
             title={`${person.name} · ${label(person.status)}`}
             className="radar-person" style={{ '--x': `${points[index][0]}%`, '--y': `${points[index][1]}%` } as CSSProperties}
@@ -121,14 +121,13 @@ export function RadarFace({ people, scanning, select, compact }: { compact?: boo
             <RadarStatus status={person.status} />
             <span className="radar-name">
                 {compact && <StatusDot status={person.status} size={11}/>}<span>{person.name}</span>
-                {person.demo && <small>Demo</small>}
             </span>
         </button>)}
     </div>;
 }
 export function PersonRow({ person, open, unread = 0 }: { person: Person; open: () => void; unread?: number }) {
     return <button type="button" className="person-row" onClick={open}><Avatar person={person} />
-        <span><strong>{person.name}{person.demo && ' · Demo'}</strong>
+        <span><strong>{person.name}</strong>
             <small><StatusDot status={person.status} size={13} />{label(person.status)}</small></span>
         {unread > 0 && <span className="unread-label">{unread} unread</span>}
         <span className="row-arrow" aria-hidden="true">›</span>

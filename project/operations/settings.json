@@ -3,8 +3,6 @@
   "headline": { "label": "Landing headline", "value": "Find people. Start a conversation.", "maxLength": 120 },
   "intro": { "label": "Landing text", "value": "Find your contacts, discover people, and send messages with Odigo.", "maxLength": 500 },
   "registration": { "label": "Allow new registrations", "value": true },
-  "demoProfiles": { "label": "Show demo profiles", "value": true },
-  "demoMessaging": { "label": "Allow new demo conversations", "value": true },
   "sessionIdleMinutes": { "label": "Session inactivity limit (minutes)", "value": 30, "min": 5, "max": 1440 },
   "presenceWriteSeconds": { "label": "Presence write interval (seconds)", "value": 15, "min": 5, "max": 120 },
   "messagePageSize": { "label": "Messages per page", "value": 100, "min": 10, "max": 200 },

@@ -212,7 +212,6 @@ function App({ account, updateAccount, signOut, restoreSession }: { account: Acc
     const [draftTopics, setDraftTopics] = useState<string[]>([]);
     const [profileDraft, setProfileDraft] = useState<Criteria>({});
     const [contactSearch, setContactSearch] = useState('');
-    const [showDemo, setShowDemo] = useState(localStorage.getItem('odigo-mobile-demo') !== 'off');
     const [gallery, setGallery] = useState(0);
     const [showArchive, setShowArchive] = useState(false);
     const [archiveOverrides, setArchiveOverrides] = useState<Record<string, boolean>>({});
@@ -243,7 +242,7 @@ function App({ account, updateAccount, signOut, restoreSession }: { account: Acc
     const requestCount = useRef(0);
     const [radarScanning, setRadarScanning] = useState(false);
     const firstNotification = useRef<number | null>(null);
-    const people = snapshot.people.filter(person => person.id !== account.id && !person.demo);
+    const people = snapshot.people.filter(person => person.id !== account.id);
     const unreadCount = snapshot.unread.reduce((sum, item) => sum + item.count, 0);
     const unreadLatest = Math.max(0, ...snapshot.unread.map(item => item.latestId));
     const latest = snapshot.messages.at(-1)?.id ?? 0;
@@ -318,7 +317,7 @@ function App({ account, updateAccount, signOut, restoreSession }: { account: Acc
         const minimumSweep = new Promise(resolve => window.setTimeout(resolve, 1350));
         const query = { ...selection, topics: searchTopics };
         try {
-            const [rows] = await Promise.all([api<Person[]>('radar', { ...query, includeDemo: showDemo }), minimumSweep]);
+            const [rows] = await Promise.all([api<Person[]>('radar', query), minimumSweep]);
             if (sequence !== requestCount.current) return;
             setResults(rows); setPage(0);
             sounds.stop('GoRadar');
@@ -404,23 +403,21 @@ function App({ account, updateAccount, signOut, restoreSession }: { account: Acc
         const id = sent ? row.to : row.from;
         if (!inbox.has(id)) inbox.set(id, {
             id, name: sent ? row.toName : row.fromName, avatar_id: sent ? row.toAvatar : row.fromAvatar,
-            status: 'Van mreže', demo: id.startsWith('demo-'),
+            status: 'Van mreže',
         });
     }
     for (const row of snapshot.unread) {
         if (!inbox.has(row.peer)) inbox.set(row.peer, { id: row.peer, name: row.name, avatar_id: null,
-            status: 'Van mreže', demo: row.peer.startsWith('demo-') });
+            status: 'Van mreže' });
     }
     const inboxRows = [...inbox.values()].filter(person => archived.has(person.id) === showArchive);
-    const recipients = [...new Map([...inbox.values(), ...contacts, ...people].map(person => [person.id, person])).values()]
-        .filter(person => !person.demo);
+    const recipients = [...new Map([...inbox.values(), ...contacts, ...people].map(person => [person.id, person])).values()];
 
     const filtered = selectedTopics.length > 0 || Object.values(criteria).some(Boolean);
-    const visiblePeers = snapshot.people.filter(person => person.id !== account.id && (!person.demo || showDemo));
+    const visiblePeers = snapshot.people.filter(person => person.id !== account.id);
     const visiblePeerIds = new Set(visiblePeers.map(person => person.id));
-    const matches = busy ? [] : !filtered ? visiblePeers : (results ?? [])
+    const available = busy ? [] : !filtered ? visiblePeers : (results ?? [])
         .filter(person => online !== true || visiblePeerIds.has(person.id));
-    const available = desktop ? [...matches.filter(p => !p.demo), ...matches.filter(p => p.demo)] : matches;
     const perPage = desktop ? 6 : radarPageSize;
     const maxPages = Math.max(1, Math.ceil(available.length / perPage));
     const activePage = Math.min(page, maxPages - 1);
@@ -437,7 +434,7 @@ function App({ account, updateAccount, signOut, restoreSession }: { account: Acc
         .some(value => value.toLocaleLowerCase().includes(term));
     const matchingContacts = contacts.filter(match);
     const rankedTopics = (source: Person[]) => topicOptions.map(([topic, name]) => ({
-        topic, name, count: source.filter(person => person.topic === topic && !person.demo).length,
+        topic, name, count: source.filter(person => person.topic === topic).length,
     })).sort((a, b) => b.count - a.count);
     const channelTopics = rankedTopics(people);
     const hotTopics = rankedTopics(results ?? people).filter(topic => topic.count > 0);
@@ -446,7 +443,7 @@ function App({ account, updateAccount, signOut, restoreSession }: { account: Acc
         void scan({}, [topic]);
     };
     const matchingPeople = snapshot.people.filter(person =>
-        person.id !== account.id && (!person.demo || showDemo) &&
+        person.id !== account.id &&
         !contacts.some(contact => contact.id === person.id) && match(person));
 
 
@@ -459,6 +456,10 @@ function App({ account, updateAccount, signOut, restoreSession }: { account: Acc
         function shortcut(event: MessageEvent) {
             if (event.origin !== location.origin || event.source !== parent || event.data?.type !== 'odigo-tool') return;
             if (panel || presenceMenu || busy) return;
+            if (topics.includes(event.data.topic)) {
+                channelSearch(event.data.topic);
+                return;
+            }
             switch (event.data.action) {
                 case 'inbox': showInbox(); break;
                 case 'filters': switchView('Discover'); open('filters'); break;
@@ -632,7 +633,7 @@ function App({ account, updateAccount, signOut, restoreSession }: { account: Acc
                             <strong>{name}</strong>{desktop && <meter aria-label={name} min={0} max={hotTopics[0]?.count || 1} value={count}/>}<span className="row-arrow">{count} online ›</span>
                         </button>)}
                     {hotTopics.length === 0 && <p className="empty">No matching online activity.</p>}
-                    {results?.filter(person => !person.demo).map(person => <PersonRow key={person.id} person={person}
+                    {results?.map(person => <PersonRow key={person.id} person={person}
                         open={() => open('conversation', person)} />)}
                 </section>
             </>}
@@ -683,10 +684,6 @@ function App({ account, updateAccount, signOut, restoreSession }: { account: Acc
                 </label>
                 <a className="classic-link" href={desktop ? "/classic/" : "/"} target={desktop ? "_blank" : undefined} rel="noopener noreferrer">Open Classic (Serbian)</a>
                 <label className="check"><input data-sound-toggle type="checkbox" checked={sound} onChange={toggleSound} /> Sound effects</label>
-                <label className="check"><input type="checkbox" checked={showDemo} onChange={event => {
-                    setShowDemo(event.target.checked); setResults(null); setPage(0);
-                    localStorage.setItem('odigo-mobile-demo', event.target.checked ? 'on' : 'off');
-                }} /> Include labeled demo profiles in Discover</label>
                 <fieldset className="version-info">
                     <legend>About &amp; Updates</legend>
                     {isNative && <><p>Installed Android: {installed ? 'v' + installed.version + ' (' + installed.channel + ') build ' + installed.build : 'Version unavailable'}</p><button className="metal-button wide" disabled={!installed || updateStatus === 'Checking…'} onClick={() => void checkAndroidUpdate()}>Check for updates</button><p role="status">{updateStatus}</p><a href={backendUrl("/android/")} target="_blank" rel="noopener noreferrer">Android downloads</a></>}
@@ -773,13 +770,13 @@ function App({ account, updateAccount, signOut, restoreSession }: { account: Acc
         {(panel === 'details' || chatDetails) && currentPeer && <Modal title="Details Card" close={closeDetails}>
             <div className="dialog-body">
                 <div className="details-head"><div><h2>{currentPeer.name}</h2>
-                    <span>{currentPeer.demo ? 'Demo profile' : label(currentPeer.status)}</span></div><Avatar person={currentPeer} size={58} /></div>
+                    <span>{label(currentPeer.status)}</span></div><Avatar person={currentPeer} size={58} /></div>
                 <dl className="details-data">{([['Status', currentPeer.status], ['Gender', currentPeer.gender],
                     ['Mood', currentPeer.mood], ['Topic', currentPeer.topic]] as const)
                     .filter(([, value]) => value).map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{label(value)}</dd></div>)}</dl>
                 <div className="dialog-actions">
-                    {!currentPeer.demo && <button className="metal-button" disabled={busy} onClick={() => void changeContact(currentPeer)}>
-                        {selectedSaved ? 'Remove contact' : 'Add contact'}</button>}
+                    <button className="metal-button" disabled={busy} onClick={() => void changeContact(currentPeer)}>
+                        {selectedSaved ? 'Remove contact' : 'Add contact'}</button>
                     <button className="metal-button" onClick={() => chatDetails ? closeDetails() : open('conversation', currentPeer)}>
                         {chatDetails ? 'Back to Chat' : 'Talk…'}</button>
                 </div>
@@ -823,57 +820,41 @@ function App({ account, updateAccount, signOut, restoreSession }: { account: Acc
     </main>;
 }
 
-const samples: Person[] = ['Lana','Milan','Iva','Nikola','Alex','Orion'].map((name,i) => ({
-    id:'sample-'+i, name, avatar_id:[1,2,7,6,9,11][i], status:'Dostupan', topic:topics[i%topics.length],
-}));
 function Preview({signIn}: {signIn: () => void}) {
     const [theme, setTheme] = useState(() => themes.slice(0,10).some(([key]) => key === savedTheme()) ? savedTheme() : defaultTheme);
     useEffect(() => applyTheme(theme), [theme]);
     const [topic, setTopic] = useState('');
-    const [scanning, scan] = useState(false);
-    const [offset, move] = useState(0);
-    useEffect(() => {
-        if (!scanning) return;
-        const timer = setTimeout(() => { move(i => (i+1)%samples.length); scan(false); },1350);
-        return () => clearTimeout(timer);
-    }, [scanning]);
     useEffect(() => {
         function pick(event: MessageEvent) {
             if (event.origin !== location.origin || event.source !== parent || event.data?.type !== 'odigo-tool') return;
             if (!topics.includes(event.data.topic)) return;
             setTopic(event.data.topic);
-            scan(true);
         }
         window.addEventListener('message', pick);
         return () => window.removeEventListener('message', pick);
     }, []);
     useEffect(() => { parent.postMessage({type:'odigo-topic', topic},location.origin); }, [topic]);
-    const people = [...samples.slice(offset), ...samples.slice(0, offset)].filter(p => !topic || p.topic === topic);
     return <main className="preview">
-        <header><Brand/><span>Interactive demo</span>
+        <header><Brand/><span>Radar preview</span>
             <Select aria="Theme" options={themes.slice(0,10)} value={theme} onChange={v => {
                 setTheme(v); localStorage.setItem(themeKey,v);
             }}/>
             <button onClick={signIn}>Sign in</button>
         </header>
         <aside>
-            <button onClick={signIn}><Avatar person={samples[4]} size={36}/>Guest</button>
+            <button onClick={signIn}>Guest</button>
             {([['Radar','radar'],['Graph','graph'],['Search','discover'],['Channels','channels'],['Friends','contact']] as const)
                 .map(([name,icon]) => <button key={name} aria-current={name === 'Radar' ? 'page' : undefined}
-                    onClick={name === 'Radar' ? () => scan(true) : signIn}>
+                    onClick={signIn}>
                 <Icon name={icon} size={18}/>{name}</button>)}
         </aside>
         <section>
-            <Select aria="Demo topic" value={topic} any="All Topics" options={topics.map(t => [t,label(t)])} onChange={setTopic}/>
-            <RadarFace compact people={scanning ? [] : people} scanning={scanning} select={signIn}/>
-            <button className="go" disabled={scanning} onClick={() => scan(true)}>GO →</button>
+            <Select aria="Radar topic" value={topic} any="All Topics" options={topics.map(t => [t,label(t)])} onChange={setTopic}/>
+            <RadarFace compact people={[]} scanning={false} select={signIn}/>
+            <button className="go" onClick={signIn}>GO →</button>
         </section>
-        <article><strong>Active Chats</strong>
-            {samples.slice(0,3).map((p,i) => <button key={p.id} onClick={signIn}>
-                <Avatar person={p} size={32}/><span>{p.name}<small>{['Hey, are you on Radar?', 'Check this out!', 'Back in 5 min'][i]}</small></span>
-            </button>)}
-        </article>
-        <footer>Demo profiles · <button onClick={signIn}>Sign in or create an account →</button></footer>
+        <article><strong>Active Chats</strong></article>
+        <footer><button onClick={signIn}>Sign in or create an account →</button></footer>
     </main>;
 }
 
@@ -918,7 +899,7 @@ function Root() {
         <button className="text-button" onClick={() => { signOut(); setRestoreError(false); }}>Use a different account</button></div>;
     return account ? <App account={account} updateAccount={setAccount} signOut={signOut} restoreSession={restoreSession} />
         : preview ? <Preview signIn={() => setPreview(false)}/>
-        : <>{embedded && <button className="demo-back" onClick={() => setPreview(true)}>← Demo</button>}<Login enter={enter} /></>;
+        : <>{embedded && <button className="demo-back" onClick={() => setPreview(true)}>← Radar preview</button>}<Login enter={enter} /></>;
 }
 if (!embedded) startOdigoSound();
 createRoot(document.getElementById('root')!).render(<Root />);

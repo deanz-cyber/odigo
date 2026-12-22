@@ -26,7 +26,7 @@ export function Activity({chats, recent, snapshot, self, talk, inbox}: {
             : date.toLocaleDateString([], {month:'short',day:'numeric'}));
         return <button className="activity-row" key={p.id} onClick={() => talk(p)}>
             <span><Avatar person={p} size={29}/><Light status={p.status}/></span>
-            <span><strong>{p.name}{p.demo && ' · Demo'}</strong><small>{chat && m ? m.text : label(p.status)}</small></span>
+            <span><strong>{p.name}</strong><small>{chat && m ? m.text : label(p.status)}</small></span>
             <span><time>{time}</time>{!!unread && <b>{unread}</b>}</span>
         </button>;
     }

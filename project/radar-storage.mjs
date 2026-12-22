@@ -1,18 +1,18 @@
 import { DatabaseSync } from 'node:sqlite';
 import { createHash, randomBytes, sign, verify } from 'node:crypto';
-import { chmodSync, mkdirSync, readFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { filters, finderVisibility, normalizePresenceStatus, offlineStatus, presenceStatuses } from './radar-filters.mjs';
 import { maxAvatarId } from './radar-avatars.mjs';
-import { openOperations, operationsSchema } from './operations/admin.mjs';
+import { openOperations, operationsSchema, releasesSchema } from './operations/admin.mjs';
+import { migrateLegacyUsers } from './radar-user-migration.mjs';
 
 export const profileFields = ['id', 'name', 'topic', 'avatar_id', 'visibility', ...Object.keys(filters)];
 const editableFields = new Set(profileFields.filter(field => field !== 'id' && field !== 'name'));
 const profileProjection = profileFields.join(', ');
 const activeSessionOwners = 'SELECT owner_id FROM sessions WHERE last_used >= ?';
-const schemaVersion = 5;
-const demoPeer = /^demo-[1-4]$/;
+const schemaVersion = 6;
 const validChannels = ['stable', 'beta', 'dev'];
 const validPlatforms = ['desktop', 'android', 'web', 'server', 'api'];
 const validArchitectures = ['x64', 'arm64', 'universal', 'all'];
@@ -48,34 +48,40 @@ const profileTable = name => `
     ) STRICT;
 `;
 
+const messageTable = name => `
+    CREATE TABLE IF NOT EXISTS ${name} (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        sender_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+        recipient_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+        body TEXT NOT NULL CHECK (length(trim(body)) BETWEEN 1 AND 1000),
+        created_at INTEGER NOT NULL,
+        client_request_id TEXT,
+        UNIQUE (sender_id, client_request_id),
+        CHECK (sender_id <> recipient_id)
+    ) STRICT;
+`;
+const messageIndexes = `
+    CREATE INDEX IF NOT EXISTS messages_from ON messages(sender_id,id DESC);
+    CREATE INDEX IF NOT EXISTS messages_to ON messages(recipient_id,id DESC);
+`;
+
+// STRICT SQLite stores booleans as checked integers.
+const accountFlag = name => `${name} INTEGER NOT NULL DEFAULT 0 CHECK (${name} IN (0,1))`;
+
 const schema = `
     CREATE TABLE IF NOT EXISTS accounts (
         id TEXT PRIMARY KEY,
         email TEXT UNIQUE,
         password_hash TEXT,
         created_at INTEGER NOT NULL,
-        disabled INTEGER NOT NULL DEFAULT 0 CHECK (disabled IN (0,1))
+        disabled INTEGER NOT NULL DEFAULT 0 CHECK (disabled IN (0,1)),
+        ${accountFlag('is_demo')},
+        ${accountFlag('ai_enabled')}
     ) STRICT;
     ${profileTable('profiles')}
     CREATE INDEX IF NOT EXISTS profiles_presence ON profiles(last_seen);
-    CREATE TABLE IF NOT EXISTS messages (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        sender_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
-        recipient_id TEXT REFERENCES profiles(id) ON DELETE CASCADE,
-        demo_peer TEXT CHECK (demo_peer IN ('demo-1','demo-2','demo-3','demo-4')),
-        demo_reply INTEGER NOT NULL DEFAULT 0 CHECK (demo_reply IN (0,1)),
-        body TEXT NOT NULL CHECK (length(trim(body)) BETWEEN 1 AND 1000),
-        created_at INTEGER NOT NULL,
-        client_request_id TEXT,
-        UNIQUE (sender_id, client_request_id, demo_reply),
-        CHECK (
-            (recipient_id IS NOT NULL AND sender_id <> recipient_id AND demo_peer IS NULL AND demo_reply = 0)
-            OR (recipient_id IS NULL AND demo_peer IS NOT NULL)
-        )
-    ) STRICT;
-    CREATE INDEX IF NOT EXISTS messages_from ON messages(sender_id,id DESC);
-    CREATE INDEX IF NOT EXISTS messages_to ON messages(recipient_id,id DESC);
-    CREATE INDEX IF NOT EXISTS messages_demo ON messages(sender_id,demo_peer,id DESC) WHERE demo_reply = 1;
+    ${messageTable('messages')}
+    ${messageIndexes}
     CREATE TABLE IF NOT EXISTS archives (
         owner_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
         peer_id TEXT NOT NULL,
@@ -161,7 +167,11 @@ function tokenHash(token) {
     return createHash('sha256').update(token).digest('hex');
 }
 
-export function openRadarStore(filename = databasePath()) {
+export function openRadarStore(filename = databasePath(), { requireExisting = false } = {}) {
+    const configured = filename === databasePath() && filename !== ':memory:';
+    if (requireExisting && (!configured || !statSync(filename, { throwIfNoEntry: false })?.isFile())) {
+        throw new Error('RADAR_DB_PATH must point to an existing SQLite database.');
+    }
     if (filename !== ':memory:') mkdirSync(dirname(filename), { recursive: true, mode: 0o700 });
     const db = new DatabaseSync(filename);
     try {
@@ -171,6 +181,10 @@ export function openRadarStore(filename = databasePath()) {
         db.exec('BEGIN IMMEDIATE');
         const version = db.prepare('PRAGMA user_version').get().user_version;
         if (version > schemaVersion) throw new Error('Nepodržana verzija SQLite baze.');
+        if (requireExisting && version === 0) throw new Error('Configured SQLite database has no recognized schema.');
+        if (version > 0 && version < schemaVersion && !configured) {
+            throw new Error('Set RADAR_DB_PATH to the existing active SQLite database before migrating accounts.');
+        }
         if (version === 0) db.exec(schema);
         if (version === 1 && !db.prepare('PRAGMA table_info(accounts)').all().some(column => column.name === 'disabled')) {
             db.exec('ALTER TABLE accounts ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0 CHECK (disabled IN (0,1))');
@@ -287,8 +301,13 @@ export function openRadarStore(filename = databasePath()) {
             CREATE INDEX IF NOT EXISTS remembered_logins_owner ON remembered_logins(owner_id);
         `);
         db.exec(operationsSchema);
+        if (version > 0 && version < 4) db.exec(releasesSchema);
+        const migration = version > 0 && version < schemaVersion
+            ? migrateLegacyUsers(db, messageTable('messages_next'), messageIndexes, accountFlag)
+            : null;
         if (version !== schemaVersion) db.exec(`PRAGMA user_version = ${schemaVersion}`);
         db.exec('COMMIT; PRAGMA foreign_keys = ON;');
+        if (migration) console.info('User migration:', JSON.stringify(migration));
     } catch (error) {
         db.close();
         throw error;
@@ -319,12 +338,11 @@ export function openRadarStore(filename = databasePath()) {
 
     const profile = db.prepare(`SELECT ${profileProjection} FROM profiles WHERE id = ?`);
     const newMessage = db.prepare(`INSERT INTO messages
-        (sender_id, recipient_id, demo_peer, demo_reply, body, created_at, client_request_id)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(sender_id, client_request_id, demo_reply) DO NOTHING`);
+        (sender_id, recipient_id, body, created_at, client_request_id)
+        VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(sender_id, client_request_id) DO NOTHING`);
     const unarchive = db.prepare('DELETE FROM archives WHERE owner_id = ? AND peer_id = ?');
-    const readWhere = `m.id <= ? AND ((m.recipient_id = ? AND m.sender_id = ?)
-        OR (m.sender_id = ? AND m.demo_peer = ? AND m.demo_reply = 1))`;
+    const readWhere = 'm.id <= ? AND m.recipient_id = ? AND m.sender_id = ?';
 
     return {
         operations,
@@ -396,8 +414,9 @@ export function openRadarStore(filename = databasePath()) {
                 .run(now, id, now - operations.settings().values.presenceWriteSeconds * 1000);
         },
         activePeople() {
-            return db.prepare(`SELECT ${profileProjection} FROM profiles
-                WHERE id IN (${activeSessionOwners}) AND id NOT IN (SELECT id FROM accounts WHERE disabled = 1)
+            return db.prepare(`SELECT ${profileProjection}, demo FROM profiles
+                JOIN (SELECT id AS account_id, is_demo AS demo FROM accounts WHERE disabled = 0) a ON a.account_id = profiles.id
+                WHERE id IN (${activeSessionOwners})
                     AND status <> ? AND visibility = ? ORDER BY name,id`)
                 .all(Date.now() - sessionIdle(), offlineStatus, finderVisibility.visible);
         },
@@ -470,10 +489,7 @@ export function openRadarStore(filename = databasePath()) {
             const pageSize = operations.settings().values.messagePageSize;
             let scope = '(m.sender_id = ? OR m.recipient_id = ?)';
             let participants = [owner, owner];
-            if (peer && demoPeer.test(peer)) {
-                scope = 'm.sender_id = ? AND m.demo_peer = ?';
-                participants = [owner, peer];
-            } else if (peer) {
+            if (peer) {
                 scope = '((m.sender_id = ? AND m.recipient_id = ?) OR (m.sender_id = ? AND m.recipient_id = ?))';
                 participants = [owner, peer, peer, owner];
             }
@@ -487,17 +503,10 @@ export function openRadarStore(filename = databasePath()) {
         },
         sendMessage(owner, peer, text, requestId) {
             return transaction(() => {
-                const demo = demoPeer.test(peer);
-                if (!demo && !db.prepare('SELECT 1 FROM accounts WHERE id = ? AND disabled = 0').get(peer)) return false;
-                const now = Date.now();
-                if (!newMessage.run(owner, demo ? null : peer, demo ? peer : null, 0, text, now, requestId).changes) return true;
-                if (demo) {
-                    newMessage.run(owner, null, peer, 1, 'Ovo je probni odgovor iz demo profila.', now, requestId);
-                    unarchive.run(owner, peer);
-                } else {
-                    unarchive.run(peer, owner);
-                    bump.run(peer);
-                }
+                if (!db.prepare('SELECT 1 FROM accounts WHERE id = ? AND disabled = 0').get(peer)) return false;
+                if (!newMessage.run(owner, peer, text, Date.now(), requestId).changes) return true;
+                unarchive.run(peer, owner);
+                bump.run(peer);
                 bump.run(owner);
                 return true;
             });
@@ -505,18 +514,17 @@ export function openRadarStore(filename = databasePath()) {
         unread(owner) {
             return db.prepare(`WITH incoming AS (
                 SELECT id, sender_id AS peer FROM messages WHERE recipient_id = ?
-                UNION ALL SELECT id, demo_peer FROM messages WHERE sender_id = ? AND demo_reply = 1
             )
             SELECT incoming.peer, profile.name, profile.avatar_id, count(*) AS count, max(incoming.id) AS latestId
             FROM incoming LEFT JOIN profiles profile ON profile.id = incoming.peer
             WHERE NOT EXISTS (SELECT 1 FROM message_reads receipt WHERE receipt.owner_id = ? AND receipt.message_id = incoming.id)
-            GROUP BY incoming.peer, profile.name, profile.avatar_id ORDER BY max(incoming.id)`).all(owner, owner, owner);
+            GROUP BY incoming.peer, profile.name, profile.avatar_id ORDER BY max(incoming.id)`).all(owner, owner);
         },
         markRead(owner, peer, through) {
             return transaction(() => {
                 const { changes: affected } = db.prepare(`INSERT INTO message_reads (owner_id, message_id)
                     SELECT ?, m.id FROM messages m WHERE ${readWhere} ON CONFLICT DO NOTHING`)
-                    .run(owner, through, owner, peer, owner, peer);
+                    .run(owner, through, owner, peer);
                 if (affected) bump.run(owner);
                 return affected;
             });
@@ -535,9 +543,9 @@ export function openRadarStore(filename = databasePath()) {
         revision: owner => db.prepare('SELECT revision FROM changes WHERE owner_id = ?').get(owner)?.revision ?? 0,
         importSnapshot(snapshot) {
             const groups = [
-                ['accounts', ['id', 'email', 'password_hash', 'created_at', 'disabled']],
+                ['accounts', ['id', 'email', 'password_hash', 'created_at', 'disabled', 'is_demo', 'ai_enabled']],
                 ['profiles', profileFields],
-                ['messages', ['id', 'sender_id', 'recipient_id', 'demo_peer', 'demo_reply', 'body', 'created_at', 'client_request_id']],
+                ['messages', ['id', 'sender_id', 'recipient_id', 'body', 'created_at', 'client_request_id']],
                 ['archives', ['owner_id', 'peer_id', 'archived_at']],
                 ['message_reads', ['owner_id', 'message_id']],
             ];
@@ -549,12 +557,17 @@ export function openRadarStore(filename = databasePath()) {
                     const insert = db.prepare(`INSERT INTO ${table} (${columns.join(',')})
                         VALUES (${columns.map(() => '?').join(',')})`);
                     for (const row of snapshot[table]) {
-                        const values = table === 'profiles' ? {
-                            ...row,
-                            status: normalizePresenceStatus(row.status) ?? presenceStatuses[0].label,
-                            relationship: row.relationship ?? '',
-                            visibility: row.visibility ?? finderVisibility.visible,
-                        } : row;
+                        const values = { ...row };
+                        if (table === 'profiles') {
+                            values.status = normalizePresenceStatus(row.status) ?? presenceStatuses[0].label;
+                            values.relationship ??= '';
+                            values.visibility ??= finderVisibility.visible;
+                        }
+                        if (table === 'accounts') {
+                            values.disabled = Number(row.disabled ?? false);
+                            values.is_demo = Number(row.is_demo ?? false);
+                            values.ai_enabled = Number(row.ai_enabled ?? false);
+                        }
                         insert.run(...columns.map(column => values[column] ?? null));
                     }
                 }

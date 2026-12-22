@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { errorText, messageBody, type History, type Message, type Person, type Request } from './model';
+import { errorText, type History, type Message, type Person, type Request } from './model';
 import { Avatar, Icon, Modal, PersonRow } from './visuals';
 
 const modes = [['Message', 'mail'], ['Link', 'link'], ['Chat', 'chat'], ['File', 'file']] as const;
@@ -250,7 +250,7 @@ export function Conversation({ peer, owner, latest, api, close, compose, refresh
                 {before && <button className="metal-button" disabled={loading} onClick={older}>Earlier messages</button>}
                 {ready && messages.length === 0 && <p>No messages yet.</p>}
                 {messages.map(message => <div key={message.id} className={`bubble ${message.from === owner ? 'outgoing' : ''}`}>
-                    {messageBody(message).split('\n').map((line, i) => <div key={i}>{messageLine(line || ' ')}</div>)}
+                    {message.text.split('\n').map((line, i) => <div key={i}>{messageLine(line || ' ')}</div>)}
                     <time dateTime={message.at}>{new Intl.DateTimeFormat('en', { hour: '2-digit', minute: '2-digit' }).format(new Date(message.at))}</time>
                 </div>)}
             </div>

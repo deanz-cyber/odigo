@@ -59,7 +59,6 @@ const questions = [
   ['How do I find people who share my interests?', 'Open Discover or Radar, choose Search Filters and select a topic or language. Press GO, then select a profile to start a conversation.'],
   ['Why is my radar empty?', 'Try All Topics and clear the other search filters. Press GO again. People who are offline or have hidden their profiles may not appear.'],
   ['How do I hide my profile from the radar?', 'Open Discovery visibility and select Hidden. On desktop, use the visibility control next to the Odigo logo. Select Visible to appear again.'],
-  ['What does the Demo label mean?', 'Demo profiles let you try the radar. Their replies are simulated. Turn off demo profiles in Preferences to see only other users.']
  ]],
  ['Messages and contacts', [
   ['How do I send a private message?', 'Select someone on the radar or in your contacts. Type your message in the conversation and press Send. You can also paste a link into the message.'],
@@ -85,7 +84,7 @@ const features = `<section class="feature-hero frame"><div>
 <h1>Find your people.<br><em>Start talking.</em></h1>
 <p>Choose a topic, see who’s online and start a private conversation right from the radar.</p>
 <div class="enter"><a class="launch" href="/web/">Open Odigo Web <span>→</span></a><a href="#discovery">Explore features ↓</a></div></div>
-<div class="demo-radar" aria-hidden="true"><i></i><b>Ø</b><span>Lana</span><span>Alex</span><span>Mira</span><span>Orion</span></div></section>
+<div class="demo-radar" aria-hidden="true"><i></i><b>Ø</b></div></section>
 <div class="feature-light" id="discovery"><section class="frame feature-row">
 <div class="illustration filters" aria-hidden="true"><b>Search filters</b><span>Topic <strong>Music</strong></span><span>Language <strong>English</strong></span><span>Availability <strong>Online</strong></span><b>GO</b></div>
 <div><span class="kicker">Discover</span><h2>Start with something in common.</h2>
@@ -93,7 +92,7 @@ const features = `<section class="feature-hero frame"><div>
 <section class="frame feature-row"><div><span class="kicker">Private messages</span><h2>Keep the conversation going.</h2><p>Send a message, share a link or return to an earlier chat. Sign in on another device to pick up where you left off.</p><a href="/download/">Explore the apps →</a></div>
 <div class="illustration bubbles" aria-hidden="true"><span>What are you listening to? 🎧</span><span>Some old blues records.</span><span>Send me your favorite track!</span></div></section>
 <div class="feature-light"><section class="frame feature-row">
-<div class="illustration friends" aria-hidden="true"><b>Music friends</b><span>Lana <small>Online</small></span><span>Alex <small>Away</small></span><span>Mira <small>Online</small></span></div>
+<div class="illustration friends" aria-hidden="true"><b>Music friends</b></div>
 <div><span class="kicker">Contacts &amp; visibility</span><h2>Stay in touch on your terms.</h2><p>Save friends in groups and see who’s available. When you want a break from discovery, choose Hidden to take your profile off the radar.</p><a href="/faq/">Read the FAQ →</a></div></section></div>`;
 
 const download = `<div class="guide-intro"><span class="kicker">Odigo Messenger</span><h1>Choose your <em>device.</em></h1><p>One account for your contacts and conversations.</p></div>
