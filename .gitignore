@@ -16,11 +16,19 @@ project/release/
 *.sqlite
 *.sqlite-shm
 *.sqlite-wal
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-*
+*.bak
 
 # Installation, archive and native build outputs
 *.zip
 *.apk
 *.aab
+*.exe
+*.msi
 
 # Local source backups
 .project-backup-* 
@@ -28,7 +36,8 @@ project/release/
 .before-seo-*
 
 Desktop.ini
-.vscode/*.log
+.vscode/
+.idea/
 
 # Additional local exclusions
 /arhiva/
@@ -42,4 +51,11 @@ Desktop.ini
 local.properties
 *.jks
 *.keystore
+*.key
+*.pem
+*.pfx
+*.p12
+*.cer
+*.crt
+.odigo-secrets/
 *.log
