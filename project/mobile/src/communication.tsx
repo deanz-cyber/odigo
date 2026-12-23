@@ -105,7 +105,13 @@ export function Communication({ initial, people, api, close, refresh }: { initia
                 </div>}
                 <label>{mode !== 'Message' && 'Message (optional)'}
                     <textarea aria-label="Message" maxLength={1000} value={text} onChange={event => setText(event.target.value)}
-                        placeholder={mode === 'Message' ? 'Write a message…' : ''} disabled={busy || mode === 'Chat' || mode === 'File'} />
+                        placeholder={mode === 'Message' ? 'Write a message…' : ''} disabled={busy || mode === 'Chat' || mode === 'File'}
+                        onKeyDown={event => {
+                            if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                                event.preventDefault();
+                                event.currentTarget.form?.requestSubmit();
+                            }
+                        }} />
                 </label>
             </div>
             {note && <p role="alert">{note}</p>}
@@ -270,7 +276,13 @@ export function Conversation({ peer, owner, latest, api, close, compose, refresh
                 </div>
                 <div className="direct-input">
                     <textarea aria-label="Type a message" ref={field} maxLength={1000} rows={1}
-                        value={draft} onChange={event => setDraft(event.target.value)} disabled={sending} />
+                        value={draft} onChange={event => setDraft(event.target.value)} disabled={sending}
+                        onKeyDown={event => {
+                            if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                                event.preventDefault();
+                                event.currentTarget.form?.requestSubmit();
+                            }
+                        }} />
                     <button className="metal-button" aria-label="Send message" disabled={sending || !draft.trim()}>
                         <Icon name="send" />
                     </button>

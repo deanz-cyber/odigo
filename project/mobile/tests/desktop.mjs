@@ -59,7 +59,7 @@ try {
     }
     await page.locator('.activity-row').first().click();
     await page.getByLabel('Type a message').fill('Desktop test');
-    await page.getByLabel('Send message',{exact:true}).click();
+    await page.getByLabel('Type a message').press('Enter');
     await page.getByText('Desktop test',{exact:true}).first().waitFor();
     await page.locator('dialog [aria-label=Close]').click();
     for (const [name,selector] of [['Graph','.page-trending'],['Content','.page-channels'],['Friends','.page-contacts'],['Search','.filter-dialog']]) {

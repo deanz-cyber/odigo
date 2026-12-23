@@ -100,7 +100,7 @@ function setRememberedLogin(response, url, previous, owner) {
 
 function publicProfile({ id, name, mood, site, topic, status, gender, avatar_id = null, account_type = 'human', bot_attributes }) {
     const publicAttributes = bot_attributes ? JSON.parse(bot_attributes).filter(attribute => attribute.visibility === 'public') : [];
-    return { id, name, mood, site, topic, status, gender, avatar_id, account_type, demo: account_type === 'bot',
+    return { id, name, mood, site, topic, status, gender, avatar_id, account_type, /* demo: account_type === 'bot', */ demo: false,
         ...(publicAttributes.length ? { attributes: publicAttributes } : {}) };
 }
 
