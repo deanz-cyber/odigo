@@ -3,19 +3,27 @@ import { openRadarStore } from '../radar-storage.mjs';
 
 export function startAiWorker(queue) {
     const active = new Set();
+    const { worker } = queue;
+    worker.running = true;
     let stopped = false;
     let timer;
+    function failed(error) {
+        worker.last_error_at = Date.now();
+        worker.last_error = error?.code === 'ERR_SQLITE_ERROR' ? 'Database operation failed' : 'Internal worker failure';
+        reportFailure(error);
+    }
     function poll() {
         if (stopped) return;
+        worker.last_poll_at = Date.now();
         try {
             queue.refreshPresence();
             const concurrency = queue.concurrency();
             for (let i = active.size; i < concurrency; i++) {
-                const task = queue.processOne().catch(reportFailure).finally(() => active.delete(task));
+                const task = queue.processOne().catch(failed).finally(() => active.delete(task));
                 active.add(task);
             }
         } catch (error) {
-            reportFailure(error);
+            failed(error);
         }
         timer = setTimeout(poll, 1000);
         timer.unref();
@@ -23,6 +31,7 @@ export function startAiWorker(queue) {
     poll();
     return async () => {
         stopped = true;
+        worker.running = false;
         clearTimeout(timer);
         await Promise.all(active);
     };

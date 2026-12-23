@@ -137,25 +137,33 @@ function cleanReply(value, limit) {
 
 export function openAiMessaging(db, transaction, { ai, settings, sessionIdle, persistMessage, wakePresence, audit }) {
     const paused = db.prepare('SELECT paused FROM odigo_ai_queue_control WHERE id=1');
-    const botState = db.prepare(`SELECT b.*, p.name, p.language, p.visibility, p.status FROM odigo_bot_profiles b
-        JOIN accounts a ON a.id=b.account_id AND a.disabled=0 AND a.account_type='bot'
+    const botState = db.prepare(`SELECT b.*, p.name, p.language, p.visibility, p.status, a.disabled,
+        (SELECT MAX(last_used) FROM sessions WHERE owner_id=a.id AND impersonated=1 AND last_used>=?) AS takeover_at
+        FROM odigo_bot_profiles b JOIN accounts a ON a.id=b.account_id AND a.account_type='bot'
         JOIN profiles p ON p.id=a.id
-        WHERE b.account_id=? AND b.ai_enabled=1 AND EXISTS (
-            SELECT 1 FROM accounts WHERE id=? AND disabled=0 AND account_type='human'
-        ) AND NOT EXISTS (
-            SELECT 1 FROM sessions WHERE owner_id=b.account_id AND impersonated=1 AND last_used>=?
-        )`);
+        WHERE b.account_id=?`);
+    const peerState = db.prepare("SELECT disabled FROM accounts WHERE id=? AND account_type='human'");
     // Phase 4 can extend the context builder here without changing the conversation scope.
     const pairFilter = '((sender_id=? AND recipient_id=?) OR (recipient_id=? AND sender_id=?))';
     const latest = db.prepare(`SELECT id FROM messages WHERE ${pairFilter} ORDER BY id DESC LIMIT 1`);
     const history = db.prepare(`SELECT sender_id, body FROM messages WHERE ${pairFilter} AND id<=? ORDER BY id DESC LIMIT ?`);
     const pair = ({ bot_id, peer_id }) => [bot_id, peer_id, bot_id, peer_id];
     const fresh = job => latest.get(...pair(job))?.id === job.latest_message_id;
-    const state = (bot, peer, now) => {
-        if (!ai.settings().global_enabled) return null;
-        const row = botState.get(bot, peer, now - sessionIdle());
-        return row?.visibility === finderVisibility.visible ? row : null;
-    };
+    function eligibility(bot, peer) {
+        if (!bot) return 'bot_not_found';
+        if (bot.disabled) return 'bot_disabled';
+        if (peer?.disabled) return 'human_disabled';
+        if (!ai.settings().global_enabled) return 'global_ai_disabled';
+        if (!bot.ai_enabled) return 'bot_ai_disabled';
+        if (bot.visibility !== finderVisibility.visible) return 'bot_hidden';
+        if (bot.takeover_at !== null) return 'takeover';
+        return null;
+    }
+    function conversation(botId, peerId, now) {
+        const bot = botState.get(now - sessionIdle(), botId);
+        const peer = peerState.get(peerId);
+        return { bot, peer, reason: peer ? eligibility(bot, peer) : 'human_ineligible' };
+    }
     const isAvailable = (bot, now) => bot.status !== offlineStatus && available(bot.schedule_settings, now);
     db.function('odigo_bot_available', (schedule, now) => Number(available(schedule, now)));
 
@@ -165,9 +173,15 @@ export function openAiMessaging(db, transaction, { ai, settings, sessionIdle, pe
         (bot_id, peer_id, source_message_id, latest_message_id, status, scheduled_at, not_before, created_at, updated_at)
         VALUES (?,?,?,?,'pending',?,?,?,?)`);
     const group = db.prepare(`UPDATE odigo_ai_jobs SET latest_message_id=?, scheduled_at=?, updated_at=? WHERE id=?`);
+    const skip = db.prepare(`INSERT INTO odigo_ai_jobs
+        (bot_id,peer_id,source_message_id,latest_message_id,status,error_code,scheduled_at,not_before,created_at,updated_at)
+        VALUES (?,?,?,?,'cancelled',?,?,?,?,?)`);
     function enqueue(peer, botId, messageId, now) {
-        const bot = state(botId, peer, now);
-        if (!bot || (!isAvailable(bot, now) && parse(bot.schedule_settings).offline_behavior !== 'queue')) return;
+        const { bot, peer: human, reason } = conversation(botId, peer, now);
+        if (!bot || !human) return;
+        const recordSkip = code => skip.run(botId, peer, messageId, messageId, code, now, now, now, now);
+        if (reason) return recordSkip(reason);
+        if (!isAvailable(bot, now) && parse(bot.schedule_settings).offline_behavior !== 'queue') return recordSkip('bot_offline');
         const config = parse(bot.communication_settings);
         const delay = (config.grouping_delay ?? 4) * 1000;
         const window = (config.max_grouping_time ?? 12) * 1000;
@@ -176,7 +190,7 @@ export function openAiMessaging(db, transaction, { ai, settings, sessionIdle, pe
             group.run(messageId, Math.max(job.not_before, Math.min(now + delay, job.created_at + window)), now, job.id);
             return;
         }
-        if (job) return; // Do not turn a single burst into unlimited billable regenerations.
+        if (job) return recordSkip('regeneration_limit');
         const minimum = config.min_reply_delay ?? 0;
         const maximum = config.max_reply_delay ?? minimum;
         const notBefore = now + Math.round((minimum + Math.random() * (maximum - minimum)) * 1000);
@@ -215,8 +229,8 @@ export function openAiMessaging(db, transaction, { ai, settings, sessionIdle, pe
                 finish.run(status, error, now, null, job.id);
                 return {};
             };
-            const bot = state(job.bot_id, job.peer_id, now);
-            if (!bot || !fresh(job)) return stop('cancelled', 'ineligible_or_stale');
+            const { bot, reason } = conversation(job.bot_id, job.peer_id, now);
+            if (reason || !fresh(job)) return stop('cancelled', reason ?? 'newer_message');
             if (now - job.created_at > jobLifetime) return stop('failed', 'queue_expired');
             if (!isAvailable(bot, now)) {
                 if (parse(bot.schedule_settings).offline_behavior !== 'queue') return stop('cancelled', 'bot_offline');
@@ -237,7 +251,13 @@ export function openAiMessaging(db, transaction, { ai, settings, sessionIdle, pe
                 return stop('failed', 'daily_reply_limit');
             }
             const count = ai.settings().recent_context_messages;
-            const prompt = context(bot, history.all(...pair(job), job.latest_message_id, count), config, count, now);
+            const rows = history.all(...pair(job), job.latest_message_id, count);
+            let prompt;
+            try {
+                prompt = context(bot, rows, config, count, now);
+            } catch {
+                return stop('failed', 'context_build_failed');
+            }
             if (!prompt) return stop('failed', 'context_limit');
             const usage = ai.reserveWithinTransaction({ providerId: provider.id, botId: job.bot_id, model, category: 'bot_generation',
                 inputTokenCeiling: prompt.ceiling, outputTokenCeiling: config.maximum_output_tokens });
@@ -268,13 +288,20 @@ export function openAiMessaging(db, transaction, { ai, settings, sessionIdle, pe
             const current = owned.get(job.id, owner, now);
             if (!current) return;
             const end = (status, reason, id = null) => finish.run(status, reason, now, id, job.id);
-            const currentBot = state(job.bot_id, job.peer_id, now);
+            const { bot: currentBot, reason } = conversation(job.bot_id, job.peer_id, now);
             const currentConfig = ai.resolveProviderForBot(job.bot_id);
-            if (current.error_code || paused.get().paused || !currentBot || !isAvailable(currentBot, now) ||
-                !fresh(current) || currentBot.revision !== bot.revision ||
-                currentConfig?.provider.id !== config.provider.id || currentConfig.provider.revision !== config.provider.revision ||
-                currentConfig.settings_revision !== config.settings_revision) {
-                end('cancelled', current.error_code ?? 'ineligible_or_stale');
+            let cancellation = current.error_code === 'eligibility_changed' ? reason ?? current.error_code : current.error_code;
+            if (!cancellation) {
+                if (paused.get().paused) cancellation = 'queue_paused';
+                else if (reason) cancellation = reason;
+                else if (!isAvailable(currentBot, now)) cancellation = 'bot_offline';
+                else if (!fresh(current)) cancellation = 'newer_message';
+                else if (currentBot.revision !== bot.revision || currentConfig?.provider.id !== config.provider.id ||
+                    currentConfig.provider.revision !== config.provider.revision ||
+                    currentConfig.settings_revision !== config.settings_revision) cancellation = 'configuration_changed';
+            }
+            if (cancellation) {
+                end('cancelled', cancellation);
                 return;
             }
             if (!result.ok) {
@@ -298,21 +325,47 @@ export function openAiMessaging(db, transaction, { ai, settings, sessionIdle, pe
             const text = cleanReply(result.finish_reason === 'length' ? null : result.text,
                 Math.min(1000, settings().values.messageMaxLength));
             if (!text) {
-                end('failed', 'invalid_reply');
+                end('failed', result.finish_reason === 'length' ? 'output_token_limit' : 'invalid_reply');
                 return;
             }
-            const responseId = persistMessage(job.bot_id, job.peer_id, text, now, null);
-            ai.markDelivered(usage.id);
-            end('completed', null, responseId);
+            db.exec('SAVEPOINT ai_reply');
+            try {
+                const responseId = persistMessage(job.bot_id, job.peer_id, text, now, null);
+                if (responseId === null) throw new Error('AI reply was not inserted');
+                ai.markDelivered(usage.id);
+                end('completed', null, responseId);
+            } catch {
+                db.exec('ROLLBACK TO ai_reply');
+                end('failed', 'response_persistence_failed');
+            }
+            db.exec('RELEASE ai_reply');
         });
         return true;
     }
 
     const retryable = ['configuration_unavailable', 'unknown_pricing', 'budget_unavailable', 'provider_configuration',
         'provider_authentication', 'provider_model_or_request', 'daily_reply_limit'];
+    const worker = { running: false, last_poll_at: null, last_error_at: null, last_error: null };
     function overview() {
+        const now = Date.now();
+        const bots = db.prepare('SELECT account_id FROM odigo_bot_profiles ORDER BY account_id').all();
         return {
             paused: Boolean(paused.get().paused),
+            worker: { ...worker, stalled: worker.running && now - worker.last_poll_at > 5000 },
+            eligibility: bots.flatMap(({ account_id }) => {
+                const bot = botState.get(now - sessionIdle(), account_id);
+                if (!bot) return [];
+                const config = ai.resolveProviderForBot(account_id);
+                const provider = config?.provider;
+                const available = isAvailable(bot, now);
+                const configured = provider?.credential_mode === 'none' || Boolean(provider?.credential_ciphertext ||
+                    (provider?.secret_reference && process.env[provider.secret_reference]));
+                return [{ bot: bot.name, ai_enabled: Boolean(bot.ai_enabled),
+                    takeover: bot.takeover_at !== null, available, inherits: parse(bot.ai_overrides).inherit_global !== false,
+                    provider: provider?.name, model: config?.model, configured,
+                    reason: eligibility(bot) ?? (!available ? 'bot_offline' : !config ? 'configuration_unavailable'
+                        : !configured ? 'provider_configuration' : null) }];
+            }),
             counts: db.prepare('SELECT status,count(*) AS total FROM odigo_ai_jobs GROUP BY status').all(),
             jobs: db.prepare(`SELECT j.id,j.status,j.attempt_count,j.error_code,j.processing_started_at,j.scheduled_at,j.created_at,
                 p.name AS bot, provider.name AS provider,u.model,u.duration_ms,u.input_tokens,u.output_tokens,
@@ -345,7 +398,7 @@ export function openAiMessaging(db, transaction, { ai, settings, sessionIdle, pe
                     if (!Number.isSafeInteger(id)) return { status: 400 };
                     const job = db.prepare("SELECT * FROM odigo_ai_jobs WHERE id=? AND status='failed'").get(id);
                     if (!job || !retryable.includes(job.error_code) || job.attempt_count >= maxAttempts ||
-                        now - job.created_at > jobLifetime || !fresh(job) || !state(job.bot_id, job.peer_id, now) || waiting.get(job.bot_id, job.peer_id) ||
+                        now - job.created_at > jobLifetime || !fresh(job) || conversation(job.bot_id, job.peer_id, now).reason || waiting.get(job.bot_id, job.peer_id) ||
                         processing.get(job.bot_id, job.peer_id)) return { status: 409 };
                     defer.run(null, now, now, now, id);
                     break;
@@ -375,6 +428,6 @@ export function openAiMessaging(db, transaction, { ai, settings, sessionIdle, pe
         }
         roster = next;
     }
-    return { enqueue, processOne, overview, action, refreshPresence,
+    return { enqueue, processOne, overview, action, refreshPresence, worker,
         concurrency: () => ai.settings().maximum_concurrent_requests };
 }

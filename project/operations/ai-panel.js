@@ -242,7 +242,7 @@ export function createAiViews({ element, button, api, table, row, inform, run })
             const data = action ? await api(activityEndpoint, 'POST', { action, id }) : await api(activityEndpoint);
             render(data);
         };
-        function render({ paused, counts, jobs }) {
+        function render({ paused, counts, jobs, worker, eligibility }) {
             const totals = new Map(counts.map(({ status, total }) => [status, total]));
             const statuses = ['pending', 'retry', 'processing', 'completed', 'failed', 'cancelled'];
             const controls = element('div', undefined,
@@ -252,6 +252,22 @@ export function createAiViews({ element, button, api, table, row, inform, run })
             const { wrap, body } = table(['Bot', 'Status', 'Provider / model', 'Scheduled', 'Last processing',
                 'Latency', 'Input / output tokens', 'Estimated USD', 'Error', 'Action']);
             const display = value => value ?? '?';
+            const describe = code => ({
+                takeover: 'Administrative takeover is active',
+                bot_offline: 'Bot is unavailable under its current status or schedule',
+                configuration_unavailable: 'No enabled provider or model is available for this bot',
+                provider_configuration: 'Provider credentials or configuration are unavailable',
+                dispatch_uncertain: 'Provider dispatch could not be confirmed; not retried automatically',
+                eligibility_changed: 'Eligibility changed while the job was queued',
+                newer_message: 'A newer conversation message superseded this job',
+            })[code] ?? (code ? code.replaceAll('_', ' ') : '—');
+            const bots = table(['Bot', 'AI', 'Availability', 'Takeover', 'Provider / model', 'Eligibility']);
+            for (const bot of eligibility) {
+                row(bots.body, [bot.bot, bot.ai_enabled ? 'Enabled' : 'Disabled',
+                    bot.available ? 'Available' : 'Unavailable', bot.takeover ? 'Active' : 'None',
+                    bot.provider ? `${bot.provider} / ${bot.model} (${bot.inherits ? 'inherits global' : 'custom'}; ${bot.configured ? 'configured' : 'no credential'})` : '—',
+                    bot.reason ? describe(bot.reason) : paused ? 'Queue paused' : 'Eligible']);
+            }
             for (const job of jobs) {
                 const action = ['pending', 'retry'].includes(job.status) ? button('Cancel', update('cancel', job.id))
                     : job.retryable ? button('Retry', update('retry', job.id)) : '?';
@@ -259,9 +275,12 @@ export function createAiViews({ element, button, api, table, row, inform, run })
                     date(job.scheduled_at), date(job.processing_started_at),
                     job.duration_ms == null ? '?' : job.duration_ms + ' ms',
                     `${display(job.input_tokens)} / ${display(job.output_tokens)}`, display(job.estimated_cost),
-                    display(job.error_code), action]);
+                    describe(job.error_code), action]);
             }
             panel.replaceChildren(controls,
+                element('p', `Worker: ${worker.stalled ? 'Stalled' : worker.running ? 'Running' : 'Stopped'} · Last poll: ${date(worker.last_poll_at)}`),
+                ...(worker.last_error ? [element('p', `Last worker error: ${worker.last_error} · ${date(worker.last_error_at)}`)] : []),
+                bots.wrap,
                 element('p', statuses.map(status => `${status}: ${totals.get(status) ?? 0}`).join(' ? ')), wrap);
         }
         await update()();
