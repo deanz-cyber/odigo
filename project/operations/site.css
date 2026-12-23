@@ -266,3 +266,6 @@ td pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
 .bot-fields label, .bot-fields input:not([type="checkbox"]), .bot-fields select, .bot-fields textarea { min-width: 0; width: 100%; }
 .bot-fields fieldset { margin: .4rem 0; }
 .bot-fields textarea { resize: vertical; }
+.bot-editor pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.bot-editor textarea { width: 100%; }
+.bot-editor fieldset label { display: inline-flex; align-items: center; gap: .35rem; margin-inline-end: .8rem; }

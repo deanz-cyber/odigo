@@ -1,6 +1,10 @@
 import { randomUUID } from 'node:crypto';
 
-import { modelPattern } from './ai-adapter.mjs';
+import { modelPattern, providerAdapter, providerUrl } from './ai-adapter.mjs';
+import { resolveCredential } from './ai-credentials.mjs';
+import { buildBotContext } from './ai-messaging.mjs';
+import { isDeepStrictEqual } from 'node:util';
+import { combinePersonality, openBotPersonalities, personalityDiff, portable } from './bot-personalities.mjs';
 
 export const accountTypeColumn = "account_type TEXT NOT NULL DEFAULT 'human' CHECK (account_type IN ('human','bot'))";
 export const botSchema = `
@@ -201,6 +205,7 @@ function validConfiguration(config, ai) {
 }
 
 export function openBots(db, transaction, { role, record, createAccount, revokeSessions, notifyPresence, validProfile, profileOptions, maxAvatarId, ai }) {
+    const library = openBotPersonalities(db);
     const bot = db.prepare(`SELECT a.id, a.disabled, b.* FROM accounts a
         JOIN odigo_bot_profiles b ON b.account_id = a.id WHERE a.id = ? AND a.account_type = 'bot'`);
     const selectProfile = db.prepare(`SELECT ${profileKeys.join(', ')} FROM profiles WHERE id = ?`);
@@ -209,10 +214,33 @@ export function openBots(db, transaction, { role, record, createAccount, revokeS
         ${jsonColumns.map(key => key + ' = ?').join(', ')}, ai_enabled = ?,
         revision = revision + 1, updated_at = ? WHERE account_id = ?`);
     const defaults = Object.fromEntries(jsonColumns.map(key => [key, key === 'custom_attributes' ? [] : {}]));
+    const blank = { profile: {}, config: { personality_prompt: '', ...defaults } };
+    const sections = ['profile', 'personality_prompt', ...jsonColumns];
+    const configuration = bot => ({ profile: { ...bot.profile }, config: bot.config });
+    function documentFrom(request) {
+        if (typeof request.template_id === 'string') return library.template(request.template_id)?.document;
+        const doc = request.document;
+        if (!object(doc) || Buffer.byteLength(JSON.stringify(doc)) > 128 * 1024) return null;
+        const seed = doc.version === 1 && doc.format === undefined;
+        if (seed ? !validKeys(doc, ['version', 'id', 'expected_name', 'expected_revision', 'ai_enabled', 'profile', 'config']) :
+            !validKeys(doc, ['format', 'version', 'profile', 'config']) || doc.format !== format || ![1, 2].includes(doc.version)) return null;
+        if (!validKeys(doc.profile, profileKeys) || !validProfile(doc.profile) || !validKeys(doc.config, sections.slice(1))) return null;
+        const config = { ...doc.config };
+        if (Object.hasOwn(config, 'ai_overrides')) {
+            if (!object(config.ai_overrides)) return null;
+            config.ai_overrides = { ...config.ai_overrides };
+            if (Object.hasOwn(config.ai_overrides, 'provider_id')) {
+                if (doc.version === 2 || !validField(fields.ai_overrides.provider_id, config.ai_overrides.provider_id)) return null;
+                for (const key of ['provider_id', 'model', 'inherit_global']) delete config.ai_overrides[key];
+            }
+        }
+        return validConfiguration({ ...blank.config, ...config }, ai) ? portable(doc.profile, config, true) : null;
+    }
     const readConfig = row => ({ personality_prompt: row.personality_prompt,
         ...Object.fromEntries(jsonColumns.map(key => [key, JSON.parse(row[key])])) });
     function details(row) {
-        return { id: row.id, archived: Boolean(row.disabled), ai_enabled: Boolean(row.ai_enabled), revision: row.revision,
+        return { id: row.id, archived: Boolean(row.disabled), active: Boolean(row.management_active),
+            template_id: row.template_id, ai_enabled: Boolean(row.ai_enabled), revision: row.revision,
             created_at: row.created_at, updated_at: row.updated_at, profile: selectProfile.get(row.id), config: readConfig(row) };
     }
     function write(id, profile, config, enabled) {
@@ -229,11 +257,160 @@ export function openBots(db, transaction, { role, record, createAccount, revokeS
     }
     const result = (status, data) => ({ status, data });
     const bad = message => result(400, { error: message });
-    function action(actor, request) {
+    const conflict = () => result(409, { error: 'Configuration changed. Reload and preview again.' });
+    const invalidDocument = () => bad('Invalid personality JSON: check supported fields, values and version (1 or 2).');
+    function templateAction(actor, request) {
+        const { action, id, revision } = request;
+        if (action === 'library') return result(200, { templates: library.library(), sections });
+        if (id !== undefined && (!bounded(id, 36) || !id || !Number.isSafeInteger(revision))) return bad('Invalid template revision.');
+        if (action === 'delete_template') {
+            if (!id || !library.deleteTemplate(id, revision)) return conflict();
+            record.run(Date.now(), actor, 'bot.delete_template', null, '{}');
+            return result(200, {});
+        }
+        const document = documentFrom(request);
+        if (!document) return invalidDocument();
+        const name = id === 'active' ? 'Active Default' : typeof request.name === 'string' ? request.name.trim() : '';
+        const { description = '', category = '' } = request;
+        if (!name || !bounded(name, 80) || !bounded(description, 1000) || !bounded(category, 80)) return bad('Invalid template name, description or category.');
+        const saved = library.saveTemplate({ id, name, description, category, actor, revision,
+            document: id === 'active' ? portable(
+                Object.hasOwn(document.profile, 'language') ? { language: document.profile.language } : {},
+                { ...document.config, identity_settings: {}, custom_attributes: [] }, true) : document });
+        if (!saved) return conflict();
+        if (saved.revision !== revision) record.run(Date.now(), actor, 'bot.save_template', null, '{}');
+        return result(200, saved);
+    }
+    function updatePersonality(actor, row, request, legacySeed) {
+        if (row.disabled) return bad('Unarchive the bot before changing its personality.');
+        const { mode = 'merge', source = 'import', preview, revision } = request;
+        const selected = request.sections ?? sections;
+        if (!['merge', 'replace', 'fill'].includes(mode) || !['import', 'defaults', 'template', 'restore'].includes(source) ||
+            !Array.isArray(selected) || !selected.length || !selected.every(key => sections.includes(key))) return bad('Invalid personality operation.');
+        if (preview !== true && revision !== row.revision) return conflict();
+        const template = source === 'defaults' ? library.template('active') :
+            typeof request.template_id === 'string' ? library.template(request.template_id) : null;
+        if (template && preview !== true && request.template_revision !== (template.revision ?? 0)) return conflict();
+        const document = source === 'restore' ? Number.isSafeInteger(request.snapshot_id) &&
+            library.snapshotDocument(row.id, request.snapshot_id) : template?.document ?? documentFrom(request);
+        if (!document) return invalidDocument();
+        const before = configuration(details(row));
+        const applied = source === 'defaults' ? selected.filter(key => !['profile', 'identity_settings', 'custom_attributes'].includes(key)) : selected;
+        const after = combinePersonality(before, document, applied, mode, {
+            preserveIdentity: source !== 'import' || legacySeed, preservePrivate: source !== 'restore' && request.include_private !== true,
+        });
+        if (!validProfile(after.profile) || !validConfiguration(after.config, ai)) return bad('The combined profile or settings are invalid.');
+        const enabled = legacySeed ? request.document.ai_enabled : Boolean(row.ai_enabled);
+        const changed = !isDeepStrictEqual(before, after) || enabled !== Boolean(row.ai_enabled);
+        if (preview === true) return result(200, { revision: row.revision, template_revision: template?.revision ?? 0,
+            changed, differences: personalityDiff(before, after),
+            warning: request.document?.config?.ai_overrides?.provider_id ? 'The legacy provider reference was ignored.' : null });
+        if (changed) {
+            personalitiesSnapshot(row, source, actor);
+            write(row.id, after.profile, after.config, enabled);
+            db.prepare('UPDATE odigo_bot_profiles SET template_id=? WHERE account_id=?').run(template?.id ?? null, row.id);
+            record.run(Date.now(), actor, 'bot.' + source, row.id, '{}');
+        }
+        return result(200, details(bot.get(row.id)));
+    }
+    const personalitiesSnapshot = (row, operation, actor) => library.snapshot(details(row), operation, actor);
+    function readiness(row) {
+        const current = details(row);
+        if (!current.profile?.name || !validProfile(current.profile) || !validConfiguration(current.config, ai)) {
+            return { error: 'Correct the bot profile or configuration before enabling AI.' };
+        }
+        const config = ai.resolveProviderForBot(row.id, { ignoreBotState: true, allowFallback: false });
+        if (!config) return { error: 'Enable global AI and configure the selected provider and model.' };
+        let endpoint;
+        try {
+            endpoint = providerUrl(config.provider.base_url);
+        } catch {
+            return { error: 'Correct or approve the selected provider endpoint.' };
+        }
+        const credential = resolveCredential(config.provider, endpoint.local);
+        if (credential.error) return { error: 'Configure a credential for the selected AI provider.' };
+        return { config };
+    }
+    async function testBot(actor, request) {
+        if (role(actor) !== 'admin') return result(403);
+        if (!bounded(request.id, 36)) return bad('Invalid bot ID.');
+        const row = bot.get(request.id);
+        if (!row) return result(404);
+        const { config, error } = readiness(row);
+        if (error) return result(409, { error });
+        const summary = { provider: config.provider.name, model: config.model };
+        if (request.live !== true) return result(200, { ...summary, offline: true });
+        if (row.disabled) return bad('Unarchive this bot before running a live test.');
+        if (!bounded(request.message, 2000) || !request.message.trim()) return bad('Enter a test message.');
+        const history = request.history ?? [];
+        if (!Array.isArray(history) || history.length > 10 || !history.every(entry =>
+            validKeys(entry, ['role', 'content']) && ['user', 'assistant'].includes(entry.role) && bounded(entry.content, 4000))) {
+            return bad('Invalid test conversation.');
+        }
+        const messages = [...history, { role: 'user', content: request.message }].reverse().map(entry =>
+            ({ sender_id: entry.role === 'assistant' ? row.id : null, body: entry.content }));
+        const prompt = buildBotContext({ ...selectProfile.get(row.id), ...row }, messages, config, messages.length, Date.now());
+        if (!prompt) return bad('The test message does not fit the configured context window.');
+        const reservation = ai.reserveUsage({ providerId: config.provider.id, model: config.model, category: 'generation_check',
+            inputTokenCeiling: prompt.ceiling, outputTokenCeiling: config.maximum_output_tokens });
+        if (reservation.error) return result(409, reservation);
+        let outcome;
+        try {
+            record.run(Date.now(), actor, 'bot.test_ai', row.id, '{}');
+            outcome = await providerAdapter(config.provider).generateResponse({ ...config, messages: prompt.messages, direct_reply: true });
+        } finally {
+            ai.settleUsage(reservation.id, outcome ?? {});
+        }
+        if (!outcome.ok) return result(502, { error: outcome.error ?? 'Provider did not return a response.' });
+        const { text, latency_ms, input_tokens, output_tokens } = outcome;
+        return result(200, { ...summary, model: outcome.model ?? summary.model, text, latency_ms, input_tokens, output_tokens, offline: false });
+    }
+    function action(actor, request, { legacySeed = false } = {}) {
         if (!object(request)) return bad('Invalid bot request.');
         const { action, id, revision } = request;
         return transaction(() => {
             if (role(actor) !== 'admin') return result(403);
+            if (['library', 'save_template', 'delete_template'].includes(action)) return templateAction(actor, request);
+            if (action === 'validate_document') {
+                const document = documentFrom(request);
+                return document ? result(200, portable(document.profile, document.config, request.include_private === true)) : invalidDocument();
+            }
+            if (action === 'resolve') {
+                if (!bounded(request.name, 32)) return bad('Invalid bot name.');
+                const matches = db.prepare(`SELECT a.id FROM accounts a JOIN profiles p ON a.id=p.id
+                    WHERE a.account_type='bot' AND p.name=? LIMIT 2`).all(request.name);
+                return matches.length === 1 ? result(200, details(bot.get(matches[0].id))) :
+                    result(matches.length ? 409 : 404, { error: matches.length ? 'Ambiguous bot name; specify a bot ID.' : 'Bot not found.' });
+            }
+            if (action === 'create_personality' || action === 'preview_creation') {
+                if (!['blank', 'default', 'template', 'import', 'clone'].includes(request.method)) return bad('Invalid creation method.');
+                let document = request.method === 'blank' ? portable({}, {}, true) :
+                    request.method === 'default' ? library.template('active').document : documentFrom(request);
+                if (request.method === 'clone') {
+                    const source = typeof request.source_id === 'string' && bot.get(request.source_id);
+                    document = source && portable({}, { ...readConfig(source), identity_settings: {} }, request.include_private === true);
+                }
+                if (!document) return invalidDocument();
+                const selected = request.sections ?? sections;
+                if (!Array.isArray(selected) || !selected.every(key => sections.includes(key))) return bad('Invalid sections.');
+                const initial = combinePersonality(blank, document, selected, 'merge');
+                if (action === 'preview_creation') return result(200, initial);
+                if (!validKeys(request.profile, profileKeys) || !validProfile(request.profile) || !request.profile.name) return bad('Enter a valid bot name and profile.');
+                const profile = { ...initial.profile, ...request.profile };
+                if (db.prepare(`SELECT 1 FROM accounts a JOIN profiles p ON p.id=a.id
+                    WHERE a.account_type='bot' AND p.name=? COLLATE NOCASE`).get(profile.name.trim())) {
+                    return result(409, { error: 'A bot already uses this name.' });
+                }
+                const config = request.config ?? initial.config;
+                if (!validConfiguration(config, ai)) return bad('Invalid bot settings.');
+                const target = create(profile, config);
+                const templateId = request.method === 'default' ? 'active' : request.template_id;
+                if (typeof templateId === 'string' && library.template(templateId)) {
+                    db.prepare('UPDATE odigo_bot_profiles SET template_id=? WHERE account_id=?').run(templateId, target);
+                }
+                record.run(Date.now(), actor, 'bot.create', target, '{}');
+                return result(201, details(bot.get(target)));
+            }
             if (action === 'create' || action === 'import') {
                 const document = action === 'import' ? request.document : {
                     format, version: 1, profile: request.profile, config: { personality_prompt: '', ...defaults },
@@ -250,6 +427,19 @@ export function openBots(db, transaction, { role, record, createAccount, revokeS
             if (typeof id !== 'string' || id.length > 36) return bad('Invalid bot account.');
             const row = bot.get(id);
             if (!row) return result(404);
+            if (action === 'personality') return updatePersonality(actor, row, request, legacySeed);
+            if (action === 'history') return result(200, library.history(id));
+            if (action === 'readiness') {
+                const { config, error } = readiness(row);
+                return result(200, { ready: Boolean(config), error, provider: config?.provider.name, model: config?.model });
+            }
+            if (action === 'portable_export') {
+                const selected = request.sections ?? sections;
+                if (!Array.isArray(selected) || !selected.every(key => sections.includes(key))) return bad('Invalid export sections.');
+                const profile = selected.includes('profile') ? selectProfile.get(id) : {};
+                const config = Object.fromEntries(Object.entries(readConfig(row)).filter(([key]) => selected.includes(key)));
+                return result(200, portable(profile, config, request.include_private === true));
+            }
             if (action === 'export') {
                 const config = readConfig(row);
                 delete config.ai_overrides.provider_id;
@@ -258,7 +448,7 @@ export function openBots(db, transaction, { role, record, createAccount, revokeS
             }
             if (action === 'clone') {
                 if (!validProfile({ name: request.name })) return bad('Enter a name up to 32 characters.');
-                const target = create({ ...selectProfile.get(id), name: request.name }, readConfig(row));
+                const target = create({ name: request.name }, portable({}, readConfig(row)).config);
                 record.run(Date.now(), actor, 'bot.clone', target, JSON.stringify({ source: id }));
                 return result(201, details(bot.get(target)));
             }
@@ -268,7 +458,25 @@ export function openBots(db, transaction, { role, record, createAccount, revokeS
                     typeof request.ai_enabled !== 'boolean' || !validConfiguration(request.config, ai)) {
                     return bad('Check profile values, settings, attribute types, time ranges and limits.');
                 }
-                write(id, { ...selectProfile.get(id), ...request.profile, name: request.profile.name.trim() }, request.config, request.ai_enabled);
+                const current = details(row);
+                const profile = { ...current.profile, ...request.profile, name: request.profile.name.trim() };
+                const changed = !isDeepStrictEqual(configuration(current), { profile, config: request.config });
+                if (!changed && current.ai_enabled === request.ai_enabled) return result(200, current);
+                if (changed) personalitiesSnapshot(row, 'save', actor);
+                write(id, profile, request.config, request.ai_enabled);
+            } else if (action === 'activation' || action === 'ai_enabled') {
+                if (row.disabled) return bad('Unarchive this bot before changing activation.');
+                if (typeof request.enabled !== 'boolean') return bad('Invalid AI state.');
+                if (request.enabled) {
+                    const { error } = readiness(row);
+                    if (error) return result(409, { error });
+                }
+                const current = action === 'activation' ? row.management_active : row.ai_enabled;
+                if (Boolean(current) === request.enabled) return result(200, details(row));
+                const column = action === 'activation' ? 'management_active' : 'ai_enabled';
+                db.prepare(`UPDATE odigo_bot_profiles SET ${column}=?, revision=revision+1, updated_at=? WHERE account_id=?`)
+                    .run(Number(request.enabled), Date.now(), id);
+                notifyPresence(id);
             } else if (action === 'archive') {
                 if (typeof request.archived !== 'boolean') return bad('Invalid archive state.');
                 db.prepare('UPDATE accounts SET disabled = ? WHERE id = ?').run(Number(request.archived), id);
@@ -281,18 +489,27 @@ export function openBots(db, transaction, { role, record, createAccount, revokeS
     }
     return {
         botAction: action,
+        botTest: testBot,
         bots({ id, search, after, archived, ai: enabledFilter }) {
             if (id) {
                 const row = bot.get(id);
                 return row ? result(200, details(row)) : result(404);
             }
             const size = 30;
-            const rows = db.prepare(`SELECT a.id, p.name, a.disabled AS archived, b.ai_enabled, b.revision
+            const rows = db.prepare(`SELECT a.id, p.name, p.avatar_id, a.disabled AS archived, b.management_active AS active,
+                b.template_id, b.ai_enabled, b.revision, b.updated_at,
+                b.ai_overrides, (a.disabled=0 AND b.management_active=1 AND b.ai_enabled=1 AND odigo_bot_available(b.schedule_settings, ?)) AS available
                 FROM accounts a JOIN profiles p ON p.id = a.id JOIN odigo_bot_profiles b ON b.account_id = a.id
                 WHERE a.account_type = 'bot' AND a.id > ? AND instr(lower(p.name), lower(?)) > 0
                 AND (? IS NULL OR a.disabled = ?) AND (? IS NULL OR b.ai_enabled = ?) ORDER BY a.id LIMIT ?`)
-                .all(after, search, archived, archived, enabledFilter, enabledFilter, size + 1);
-            return result(200, { bots: rows.slice(0, size), next: rows.length > size ? rows[size - 1].id : null,
+                .all(Date.now(), after, search, archived, archived, enabledFilter, enabledFilter, size + 1);
+            const entries = rows.slice(0, size).map(({ ai_overrides, ...row }) => {
+                const { config, error } = readiness(bot.get(row.id));
+                return { ...row, template: row.template_id ? library.template(row.template_id)?.name : null,
+                    inherited: JSON.parse(ai_overrides).inherit_global !== false,
+                    provider: config?.provider.name, model: config?.model, warning: error };
+            });
+            return result(200, { bots: entries, next: rows.length > size ? rows[size - 1].id : null,
                 editor: { fields, profileOptions, maxAvatarId, days, attributeLimit, attributeTypes, visibilities, botPromptLimit, providers: ai.options(), defaultProviderId: ai.defaultProviderId() } });
         },
     };

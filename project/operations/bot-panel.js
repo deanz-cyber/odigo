@@ -13,6 +13,244 @@ export function createBotView({ element, button, api, table, row, impersonate, i
     }
     const choices = values => values.map(value => [value, value]);
     const post = (action, data) => api('admin/bots', 'POST', { action, ...data });
+    const sectionLabels = {
+        profile: 'Public profile', personality_prompt: 'System prompt', identity_settings: 'Identity and biography',
+        personality_settings: 'Personality parameters', custom_attributes: 'Custom attributes',
+        communication_settings: 'Communication', schedule_settings: 'Availability and schedule', ai_overrides: 'AI generation',
+    };
+    function sectionPicker(keys = Object.keys(sectionLabels)) {
+        const group = element('fieldset', undefined, element('legend', 'Sections'));
+        const inputs = keys.map(key => {
+            const input = element('input');
+            input.type = 'checkbox';
+            input.checked = true;
+            group.append(element('label', sectionLabels[key], input));
+            return [key, input];
+        });
+        return [group, () => inputs.filter(([, input]) => input.checked).map(([key]) => key)];
+    }
+    function jsonInput() {
+        const input = element('textarea');
+        input.rows = 12;
+        input.setAttribute('aria-label', 'Personality JSON');
+        const file = element('input');
+        file.type = 'file';
+        file.accept = '.json,application/json';
+        async function read(source) {
+            if (!source || source.size > 128 * 1024) throw new Error('Choose a JSON file up to 128 KiB.');
+            input.value = (await source.text()).replace(/^\uFEFF/, '');
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+        file.addEventListener('change', () => run(() => read(file.files[0])));
+        input.addEventListener('dragover', event => event.preventDefault());
+        input.addEventListener('drop', event => {
+            event.preventDefault();
+            void run(() => read(event.dataTransfer.files[0]));
+        });
+        return [element('div', undefined, element('label', 'Choose JSON file', file), input), input, () => {
+            if (new Blob([input.value]).size > 128 * 1024) throw new Error('JSON is larger than 128 KiB.');
+            try { return JSON.parse(input.value.replace(/^\uFEFF/, '')); } catch { throw new Error('Invalid JSON text.'); }
+        }];
+    }
+    function download(name, document) {
+        const url = URL.createObjectURL(new Blob([JSON.stringify(document, null, 2)], { type: 'application/json' }));
+        const anchor = element('a');
+        anchor.href = url;
+        anchor.download = 'odigo-' + (name.toLowerCase().replace(/[^\p{L}\d]+/gu, '-') || 'bot') + '-personality-v2.json';
+        anchor.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+    function modal(dialog, title, ...content) {
+        const heading = element('h2', title);
+        heading.id = 'bot-editor-title';
+        dialog.replaceChildren(heading, ...content, button('Close', () => dialog.close()));
+        if (!dialog.open) dialog.showModal();
+    }
+    function check(label) {
+        const input = element('input');
+        input.type = 'checkbox';
+        return [element('label', label, input), input];
+    }
+    async function applyPersonality(dialog, bots, source, refresh) {
+        const defaults = source === 'defaults';
+        const restore = source === 'restore';
+        const useTemplate = source === 'template';
+        const [picker, sections] = sectionPicker(defaults ? ['personality_prompt', 'personality_settings',
+            'communication_settings', 'schedule_settings', 'ai_overrides'] : undefined);
+        const [upload, , document] = jsonInput();
+        const [privateLabel, includePrivate] = check('Include private and AI-only attributes');
+        includePrivate.checked = useTemplate || restore;
+        const modes = select([['fill', 'Fill missing settings only'], ['merge', 'Merge'], ['replace', 'Replace selected sections']], defaults ? 'fill' : restore ? 'replace' : 'merge');
+        let sourceControl;
+        if (useTemplate || restore) {
+            const options = useTemplate ? (await post('library')).templates.map(item => [item.id, item.name]) :
+                (await post('history', { id: bots[0].id })).map(item =>
+                    [String(item.id), new Date(item.created_at).toLocaleString() + ' · ' + item.operation + ' · ' + item.actor]);
+            sourceControl = select([['', 'Select a version'], ...options]);
+        }
+        const output = element('pre');
+        const command = button('Apply previewed changes', async () => {
+            command.disabled = true;
+            const results = [];
+            for (const { request, preview } of pending) {
+                try {
+                    await post('personality', { ...request, revision: preview.revision, template_revision: preview.template_revision });
+                    results.push(request.name + ': ' + (preview.changed ? 'Applied' : 'No changes'));
+                } catch (failure) { results.push(request.name + ': ' + failure.message); }
+            }
+            pending = [];
+            output.textContent = results.join('\n');
+            await refresh();
+        });
+        command.disabled = true;
+        let pending = [];
+        const preview = button('Preview', async () => {
+            pending = [];
+            command.disabled = true;
+            const input = { source, mode: modes.value, sections: sections(), include_private: includePrivate.checked || restore };
+            if (sourceControl && !sourceControl.value) throw new Error('Select a version.');
+            if (useTemplate) input.template_id = sourceControl.value;
+            else if (restore) input.snapshot_id = Number(sourceControl.value);
+            else if (!defaults) input.document = document();
+            const reports = [];
+            for (const bot of bots) {
+                const request = { ...input, id: bot.id, name: bot.name };
+                try {
+                    const result = await post('personality', { ...request, preview: true });
+                    pending.push({ request, preview: result });
+                    reports.push(bot.name + (result.warning ? '\n' + result.warning : '') + '\n' +
+                        result.differences.map(item => item.path + ' (' + item.change + ')' +
+                        (item.change === 'preserved' ? '' : ': ' + JSON.stringify(item.before) + ' → ' + JSON.stringify(item.after))).join('\n'));
+                } catch (failure) { reports.push(bot.name + ': ' + failure.message); }
+            }
+            output.textContent = reports.join('\n\n');
+            command.disabled = !pending.length;
+        });
+        modal(dialog, { defaults: 'Apply defaults', template: 'Apply template', restore: 'Restore configuration', import: 'Import JSON' }[source],
+            sourceControl ?? (defaults ? element('p', 'Replacing all selected sections resets functional settings. Identity, private attributes, provider bindings and conversations are preserved.') : upload),
+            element('label', 'Mode', modes), picker, privateLabel, preview, command, output);
+        dialog.addEventListener('input', () => {
+            pending = [];
+            command.disabled = true;
+        }, { signal: closeSignal(dialog) });
+    }
+    function closeSignal(dialog) {
+        const controller = new AbortController();
+        dialog.addEventListener('close', () => controller.abort(), { once: true });
+        return controller.signal;
+    }
+    function testAI(dialog, bot) {
+        const input = element('textarea');
+        input.maxLength = 2000;
+        const output = element('pre');
+        let history = [];
+        let turn = 0;
+        modal(dialog, 'Test AI · ' + bot.name, element('label', 'Test message', input),
+            button('Validate offline', async () => {
+                const data = await post('test_ai', { id: bot.id });
+                output.textContent = data.provider + ' · ' + data.model + '\nValidated locally; no request sent.';
+            }), button('Send live test', async () => {
+                if (!window.confirm('Send a live AI request? The provider may charge for it.')) return;
+                const sequence = ++turn;
+                const message = input.value;
+                const data = await post('test_ai', { id: bot.id, live: true, message, history });
+                if (sequence !== turn) return;
+                history = [...history, { role: 'user', content: message }, { role: 'assistant', content: data.text.slice(0, 4000) }].slice(-10);
+                output.textContent = data.provider + ' · ' + data.model + ' · ' + data.latency_ms + ' ms' +
+                    (data.input_tokens != null ? ' · tokens ' + data.input_tokens + ' / ' + (data.output_tokens ?? '—') : '') +
+                    '\n\n' + history.map(item => item.role + ': ' + item.content).join('\n\n');
+            }), button('Reset test conversation', () => {
+                ++turn;
+                history = [];
+                output.textContent = input.value = '';
+            }), output);
+    }
+    async function createBot(dialog, metadata, refresh, clone) {
+        const { templates } = await post('library');
+        const method = select([['default', 'Default'], ['blank', 'Blank'], ['template', 'From Template'],
+            ['import', 'Import JSON'], ['clone', 'Clone Existing Bot']], clone ? 'clone' : 'default');
+        const template = select(templates.map(item => [item.id, item.name]), 'active');
+        const [upload, , document] = jsonInput();
+        const [picker, sections] = sectionPicker(Object.keys(sectionLabels).filter(key => !['profile', 'identity_settings'].includes(key)));
+        const [privateLabel, includePrivate] = check('Copy private and AI-only attributes');
+        const source = element('input');
+        source.value = clone?.id ?? '';
+        const templateLabel = element('label', 'Template', template);
+        const cloneOptions = element('div', undefined, element('label', 'Source bot name or ID', source), picker, privateLabel);
+        function show() {
+            templateLabel.hidden = method.value !== 'template';
+            upload.hidden = method.value !== 'import';
+            cloneOptions.hidden = method.value !== 'clone';
+        }
+        show();
+        method.addEventListener('change', show);
+        modal(dialog, 'Create bot · creation method', element('label', 'Method', method), templateLabel, upload, cloneOptions,
+            button('Continue to identity', async () => {
+                const creation = { method: method.value };
+                if (method.value === 'template') creation.template_id = template.value;
+                if (method.value === 'import') creation.document = document();
+                if (method.value === 'clone') {
+                    const value = source.value.trim();
+                    creation.source_id = /^[\da-f-]{36}$/i.test(value) ? value : (await post('resolve', { name: value })).id;
+                    creation.sections = sections();
+                    creation.include_private = includePrivate.checked;
+                }
+                const draft = await post('preview_creation', creation);
+                edit(dialog, { ...draft, creation, ai_enabled: false }, metadata, refresh);
+            }));
+    }
+    async function manageLibrary(dialog, activeOnly, exported) {
+        const { templates } = await post('library');
+        const active = templates.find(item => item.id === 'active');
+        const choice = select([['', 'New template'], ...templates.map(item => [item.id, item.name])], activeOnly ? 'active' : exported ? '' : 'factory');
+        const name = element('input');
+        const description = element('input');
+        const category = element('input');
+        const [upload, input, document] = jsonInput();
+        const output = element('pre');
+        const selected = () => templates.find(item => item.id === choice.value);
+        function populate() {
+            const item = selected();
+            name.value = item?.name ?? '';
+            description.value = item?.description ?? '';
+            category.value = item?.category ?? '';
+            input.value = JSON.stringify(item?.document ?? exported ?? active.document, null, 2);
+            output.textContent = item?.updated_at ? 'Revision ' + item.revision + ' · ' +
+                new Date(item.updated_at).toLocaleString() + ' · ' + item.actor : item ? 'Built-in configuration · format v2' : '';
+        }
+        populate();
+        choice.addEventListener('change', populate);
+        async function save(id, revision, templateId) {
+            await post('save_template', { id, revision, name: name.value, description: description.value,
+                category: category.value, ...(templateId ? { template_id: templateId } : { document: document() }) });
+            inform('Template saved.');
+            await manageLibrary(dialog, activeOnly);
+        }
+        modal(dialog, activeOnly ? 'Bot Defaults' : 'Personality Templates',
+            element('label', 'Template', choice), element('label', 'Name', name), element('label', 'Description', description),
+            element('label', 'Category', category), upload, output,
+            button('Preview JSON', async () => {
+                const data = await post('validate_document', { document: document(), include_private: true });
+                output.textContent = JSON.stringify(data, null, 2);
+            }),
+            button('Save', () => {
+                const item = selected();
+                if (item && item.revision === undefined) throw new Error('Built-in templates cannot be edited. Save a copy instead.');
+                return save(item?.id, item?.revision);
+            }),
+            button('Save as new template', () => save()),
+            button('Set as default', () => save('active', active.revision)),
+            button('Restore factory defaults', () => save('active', active.revision, 'factory')),
+            button('Export JSON', async () => download(name.value || 'template',
+                await post('validate_document', { document: document() }))),
+            button('Delete template', async () => {
+                const item = selected();
+                if (!item || item.id === 'active' || item.revision === undefined) throw new Error('Select a user-created template.');
+                if (!window.confirm('Delete ' + item.name + '?')) return;
+                await post('delete_template', { id: item.id, revision: item.revision });
+                await manageLibrary(dialog, activeOnly);
+            }));
+    }
 
     function edit(dialog, record, metadata, refresh, initialTab = 'Identity') {
         const { fields, profileOptions, maxAvatarId, days, attributeLimit, attributeTypes,
@@ -111,7 +349,8 @@ export function createBotView({ element, button, api, table, row, impersonate, i
         const ai = element('input');
         ai.type = 'checkbox';
         ai.checked = record.ai_enabled;
-        section('AI').prepend(element('label', 'AI enabled', ai), element('p', 'Configuration only. No automated replies or activity.'));
+        ai.disabled = true;
+        section('AI').prepend(element('label', 'AI enabled', ai), element('p', 'Change AI activation from the bot list.'));
 
         const prompt = field(section('Prompt'), { label: 'Personality / system prompt', type: 'textarea', max: botPromptLimit },
             config.personality_prompt);
@@ -181,15 +420,31 @@ export function createBotView({ element, button, api, table, row, impersonate, i
         }
         const error = element('p');
         error.setAttribute('role', 'alert');
-        const save = element('button', 'Save');
-        const reset = button('Reset unsaved changes', () =>
-            edit(dialog, record, metadata, refresh, [...sections].find(([, entry]) => !entry.section.hidden)[0]));
-        const close = button('Close', () => dialog.close());
+        const save = element('button', record.creation ? 'Review and create' : 'Save');
+        const draft = () => JSON.stringify([...form.querySelectorAll('input, select, textarea')]
+            .map(control => control.type === 'checkbox' ? control.checked : control.value));
+        const allowDiscard = () => draft() === initialDraft || window.confirm('Discard unsaved bot changes?');
+        const reset = button('Reset unsaved changes', () => {
+            if (allowDiscard()) edit(dialog, record, metadata, refresh, [...sections].find(([, entry]) => !entry.section.hidden)[0]);
+        });
+        const close = button('Close', () => { if (allowDiscard()) dialog.close(); });
+        if (!record.creation) {
+            const bot = { id: record.id, name: profile.name };
+            for (const [label, open] of [
+                ['Templates', () => applyPersonality(dialog, [bot], 'template', refresh)],
+                ['History', () => applyPersonality(dialog, [bot], 'restore', refresh)],
+                ['Test Chat', () => testAI(dialog, bot)],
+            ]) tabs.append(button(label, () => { if (allowDiscard()) return open(); }));
+        }
         const actions = element('div', undefined, save, reset, close);
         actions.className = 'actions';
-        const title = element('h2', 'Edit ' + profile.name);
+        const title = element('h2', record.creation ? 'Create bot' : 'Edit ' + profile.name);
         title.id = 'bot-editor-title';
         form.append(title, tabs, ...[...sections.values()].map(entry => entry.section), error, actions);
+        const initialDraft = draft();
+        dialog.oncancel = event => {
+            if (form.isConnected && !allowDiscard()) event.preventDefault();
+        };
         dialog.replaceChildren(form);
         show(initialTab);
 
@@ -225,6 +480,14 @@ export function createBotView({ element, button, api, table, row, impersonate, i
                     const value = key === 'visibility' ? Number(control.value) : control.value;
                     if (value !== profile[key]) nextProfile[key] = value;
                 }
+                if (record.creation) {
+                    if (!window.confirm('Create ' + nextProfile.name.trim() + ' with the settings reviewed in this form? AI starts disabled.')) return;
+                    await post('create_personality', { ...record.creation, profile: nextProfile, config: next });
+                    dialog.close();
+                    inform('Bot created.');
+                    await refresh();
+                    return;
+                }
                 const updated = await post('save', { id: record.id, revision: record.revision, profile: nextProfile,
                     config: next, ai_enabled: ai.checked });
                 const currentTab = [...sections].find(([, entry]) => !entry.section.hidden)[0];
@@ -249,9 +512,6 @@ export function createBotView({ element, button, api, table, row, impersonate, i
         const filters = element('form', undefined, element('label', 'Name', search), element('label', 'State', archive),
             element('label', 'AI configuration', ai), element('button', 'Search'));
         filters.className = 'actions';
-        const file = element('input');
-        file.type = 'file';
-        file.accept = '.json,application/json';
         const dialog = element('dialog');
         const conversationDialog = element('dialog');
         conversationDialog.className = 'panel bot-editor';
@@ -259,6 +519,8 @@ export function createBotView({ element, button, api, table, row, impersonate, i
         dialog.className = 'panel bot-editor';
         dialog.setAttribute('aria-labelledby', 'bot-editor-title');
         const { wrap, body } = table(['Name', 'State', 'AI configuration', 'Actions']);
+        let metadata;
+        const selection = new Map();
         let cursor;
         let timestamp = 0;
         const firstPage = button('First page', () => load());
@@ -272,11 +534,19 @@ export function createBotView({ element, button, api, table, row, impersonate, i
             const data = await api('admin/bots?' + params);
             if (request !== timestamp) return;
             cursor = data.next;
+            metadata = data.editor;
             firstPage.hidden = !after;
             nextPage.hidden = !cursor;
             body.replaceChildren();
             if (!data.bots.length) row(body, ['No bots found.', '', '', '']);
             for (const bot of data.bots) {
+                if (selection.has(bot.id)) selection.set(bot.id, bot);
+                const [selectionLabel, checkbox] = check(bot.name);
+                checkbox.checked = selection.has(bot.id);
+                checkbox.addEventListener('change', () => {
+                    if (checkbox.checked) selection.set(bot.id, bot);
+                    else selection.delete(bot.id);
+                });
                 const actions = element('div');
                 actions.className = 'actions';
                 actions.append(button('Edit', async () => {
@@ -294,38 +564,61 @@ export function createBotView({ element, button, api, table, row, impersonate, i
                             button('Close', () => conversationDialog.close()));
                         conversationDialog.showModal();
                     }));
-                actions.append(button(bot.archived ? 'Unarchive' : 'Archive', async () => {
+                const refresh = () => load(after);
+                actions.append(button('Default', () => applyPersonality(dialog, [bot], 'defaults', refresh)),
+                    button('Import JSON', () => applyPersonality(dialog, [bot], 'import', refresh)),
+                    button('Templates', () => applyPersonality(dialog, [bot], 'template', refresh)),
+                    button('Restore', () => applyPersonality(dialog, [bot], 'restore', refresh)),
+                    button('Test AI', () => testAI(dialog, bot)),
+                    button(bot.active ? 'Deactivate Bot' : 'Activate Bot', async () => {
+                        await post('activation', { id: bot.id, revision: bot.revision, enabled: !bot.active });
+                        await refresh();
+                    }), button(bot.ai_enabled ? 'Disable AI' : 'Enable AI', async () => {
+                        await post('ai_enabled', { id: bot.id, revision: bot.revision, enabled: !bot.ai_enabled });
+                        await refresh();
+                    }),
+                    button(bot.archived ? 'Unarchive' : 'Archive', async () => {
                     await post('archive', { id: bot.id, revision: bot.revision, archived: !bot.archived });
                     await load(after);
-                }), button('Clone', async () => {
-                    const name = window.prompt('Name for the cloned bot');
-                    if (name === null) return;
-                    await post('clone', { id: bot.id, name });
-                    await load();
-                }), button('Export JSON', async () => {
-                    const document = await post('export', { id: bot.id });
-                    const url = URL.createObjectURL(new Blob([JSON.stringify(document, null, 2)], { type: 'application/json' }));
-                    const anchor = element('a');
-                    anchor.href = url;
-                    anchor.download = 'odigo-bot-personality.json';
-                    anchor.click();
-                    setTimeout(() => URL.revokeObjectURL(url), 1000);
+                }), button('Clone', () => createBot(dialog, data.editor, () => load(), bot)), button('Export JSON', () => {
+                    const [picker, sections] = sectionPicker();
+                    const [privateLabel, includePrivate] = check('Include private and AI-only attributes');
+                    const exportDocument = () => post('portable_export', { id: bot.id, sections: sections(), include_private: includePrivate.checked });
+                    modal(dialog, 'Export · ' + bot.name, picker, privateLabel,
+                        button('Download JSON', async () => download(bot.name, await exportDocument())),
+                        button('Save as template', async () => manageLibrary(dialog, false, await exportDocument())));
                 }));
-                row(body, [bot.name, bot.archived ? 'Archived' : 'Active', bot.ai_enabled ? 'Enabled' : 'Disabled', actions]);
+                row(body, [selectionLabel, (bot.archived ? 'Archived' : bot.active ? 'Active' : 'Inactive') + ' · ' + (bot.available ? 'Available' : 'Offline'),
+                    element('div', undefined, element('div', (bot.ai_enabled ? 'Enabled' : 'Disabled') + ' · ' + (bot.inherited ? 'Inherited' : 'Override')),
+                        element('div', bot.warning ?? (bot.provider + ' / ' + bot.model)),
+                        element('small', [bot.template, new Date(bot.updated_at).toLocaleString()].filter(Boolean).join(' · '))), actions]);
             }
         }
-        const management = element('div', undefined, button('Create bot', async () => {
-            const name = window.prompt('Display name');
-            if (name === null) return;
-            await post('create', { profile: { name } });
-            await load();
-        }), element('label', 'Personality JSON', file), button('Import JSON', async () => {
-            const source = file.files[0];
-            if (!source || source.size > 128 * 1024) throw new Error('Choose a JSON file no larger than 128 KiB.');
-            await post('import', { document: JSON.parse(await source.text()) });
-            file.value = '';
-            await load();
-        }));
+        const management = element('div', undefined, button('Create bot', () => createBot(dialog, metadata, load)),
+            button('Bot Defaults', () => manageLibrary(dialog, true)), button('Template Library', () => manageLibrary(dialog, false)),
+            button('Bulk actions', () => {
+                const bots = [...selection.values()];
+                if (!bots.length) throw new Error('Select at least one bot.');
+                const output = element('pre', bots.map(bot => bot.name + ' · ' + (bot.ai_enabled ? 'AI enabled' : 'AI disabled')).join('\n'));
+                async function activation(action, enabled) {
+                    const reports = [];
+                    for (const bot of bots) {
+                        try {
+                            await post(action, { id: bot.id, revision: bot.revision, enabled });
+                            reports.push(bot.name + ': updated');
+                        } catch (failure) { reports.push(bot.name + ': ' + failure.message); }
+                    }
+                    output.textContent = reports.join('\n');
+                    await load();
+                }
+                modal(dialog, 'Bulk actions · ' + bots.length + ' selected', output,
+                    button('Preview defaults', () => applyPersonality(dialog, bots, 'defaults', load)),
+                    button('Preview template', () => applyPersonality(dialog, bots, 'template', load)),
+                    button('Confirm activation', () => activation('activation', true)),
+                    button('Confirm deactivation', () => activation('activation', false)),
+                    button('Confirm enabling AI', () => activation('ai_enabled', true)),
+                    button('Confirm disabling AI', () => activation('ai_enabled', false)));
+            }));
         management.className = 'actions';
         filters.addEventListener('submit', event => {
             event.preventDefault();

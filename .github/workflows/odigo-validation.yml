@@ -16,6 +16,8 @@ jobs:
           node-version: '22'
       - name: SEO tests
         run: node --test project/operations/seo.test.mjs
+      - name: Bot management tests
+        run: node --test project/operations/bot-personalities.test.mjs
       - name: Server syntax
         run: node --check project/server.mjs
       - name: Update system tests

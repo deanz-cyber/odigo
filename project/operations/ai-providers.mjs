@@ -129,17 +129,17 @@ export function openAiProviders(db, transaction, role, audit) {
     function options() {
         return overview().providers.filter(available).map(({ id, name, models, default_model }) => ({ id, name, models, default_model }));
     }
-    function resolveProviderForBot(id) {
+    function resolveProviderForBot(id, { ignoreBotState = false, overrides: candidate, allowFallback = true } = {}) {
         if (typeof id !== 'string') return null;
-        const bot = db.prepare(`SELECT b.ai_enabled, b.ai_overrides FROM odigo_bot_profiles b
-            JOIN accounts a ON a.id=b.account_id WHERE a.id=? AND a.account_type='bot' AND a.disabled=0`).get(id);
+        const bot = db.prepare(`SELECT b.ai_enabled, b.management_active, b.ai_overrides FROM odigo_bot_profiles b
+            JOIN accounts a ON a.id=b.account_id WHERE a.id=? AND a.account_type='bot' AND (? OR a.disabled=0)`).get(id, Number(ignoreBotState));
         const global = settings();
-        if (!global.global_enabled || !bot?.ai_enabled) return null;
-        const overrides = JSON.parse(bot.ai_overrides);
+        if (!global.global_enabled || !bot || (!ignoreBotState && (!bot.ai_enabled || !bot.management_active))) return null;
+        const overrides = candidate ?? JSON.parse(bot.ai_overrides);
         const inherited = overrides.inherit_global !== false;
         const explicit = read(overrides.provider_id);
         const selected = overrides.provider_id ? explicit : inherited ? read(global.default_provider_id) : null;
-        const fallback = global.fallback_enabled ? read(global.fallback_provider_id) : null;
+        const fallback = allowFallback && global.fallback_enabled ? read(global.fallback_provider_id) : null;
         const provider = available(selected) ? selected : available(fallback) ? fallback : null;
         if (!provider) return null;
         const model = (provider === selected ? overrides.model : null)

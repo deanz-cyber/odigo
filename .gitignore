@@ -1,6 +1,7 @@
 # Dependencies
 node_modules/
 .codegraph/
+/project/tmp/
 
 # Generated application builds
 project/mobile/dist-android/

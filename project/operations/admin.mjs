@@ -220,6 +220,8 @@ export function openOperations(db, transaction, bumpPresence, createAccount) {
         settings,
         auditAction: (actor, action, target, details = {}) => record.run(Date.now(), actor, action, target, JSON.stringify(details)),
         role,
+        seedAdministrators: () => db.prepare(`SELECT a.id FROM accounts a JOIN odigo_admin_roles r ON r.account_id=a.id
+            WHERE a.disabled=0 AND a.account_type='human' AND r.role='admin' LIMIT 2`).all().map(row => row.id),
         ...bots,
         ai,
         ...releases,
@@ -422,9 +424,11 @@ export async function serveAdmin({ request, response, url, operations, actor, se
                 after: query.get('after')?.slice(0, 36) ?? '', archived: flag('archived'), ai: flag('ai') });
             break;
         }
-        case 'POST /api/admin/bots':
-            result = operations.botAction(actor, await jsonBody(request, 128 * 1024));
+        case 'POST /api/admin/bots': {
+            const body = await jsonBody(request, 160 * 1024);
+            result = body?.action === 'test_ai' ? await operations.botTest(actor, body) : operations.botAction(actor, body);
             break;
+        }
         case 'POST /api/admin/impersonate': {
             const body = await jsonBody(request);
             result = operations.impersonate(actor, body?.id, createImpersonationSession);

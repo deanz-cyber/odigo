@@ -178,7 +178,7 @@ export function openAiMessaging(db, transaction, { ai, settings, sessionIdle, pe
         if (bot.disabled) return 'bot_disabled';
         if (peer?.disabled) return 'human_disabled';
         if (!ai.settings().global_enabled) return 'global_ai_disabled';
-        if (!bot.ai_enabled) return 'bot_ai_disabled';
+        if (!bot.ai_enabled || !bot.management_active) return 'bot_ai_disabled';
         if (bot.visibility !== finderVisibility.visible) return 'bot_hidden';
         return null;
     }
@@ -531,7 +531,7 @@ export function openAiMessaging(db, transaction, { ai, settings, sessionIdle, pe
 
     // Schedule transitions need to wake long-poll clients even without bot logins.
     const presence = db.prepare(`SELECT p.id FROM profiles p JOIN accounts a ON a.id=p.id AND a.disabled=0 AND a.account_type='bot'
-        JOIN odigo_bot_profiles b ON b.account_id=a.id AND b.ai_enabled=1
+        JOIN odigo_bot_profiles b ON b.account_id=a.id AND b.ai_enabled=1 AND b.management_active=1
         WHERE p.visibility=? AND p.status<>? AND odigo_bot_available(b.schedule_settings,?)`);
     let roster;
     const expiredTakeover = db.prepare('SELECT 1 FROM odigo_ai_takeovers WHERE expires_at<=? LIMIT 1');

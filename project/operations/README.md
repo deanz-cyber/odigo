@@ -45,3 +45,51 @@ npm run --prefix mobile test:ui
 Provereno je 12 Node testova, build Mobile-a, postojeća Chromium Mobile provera i korišćenje admin panela u Chromium-u na 390×844. Provera nadogradnje koristi već upisane naloge, kontakt i poruku. Admin UI je prošao prijavu, promenu postavki, suspenziju, opoziv sesije, prikaz API-ja i evidencije izmena i odjavu.
 
 Status javnog hosta je zasebna provera posle objave. Ova isporuka koristi postojeći SQLite i HTTP long polling. MFA, obrada prijava korisnika i upravljanje rezervnim kopijama kroz admin panel ostaju za nastavak.
+
+## Botovi i ličnosti
+
+U **Administration → Bots → Create Bot** izaberi **Default**, **Blank**, **From Template**, **Import JSON** ili **Clone Existing Bot**. Unesi jedinstveno ime, proveri identitet, prompt, atribute, komunikaciju, AI i raspored pa potvrdi kreiranje. Klon ne preuzima ime, avatar, identitet, razgovore ili identifikator provajdera; sekcije i privatni atributi se biraju. AI je pri kreiranju isključen.
+
+**Bot Defaults** prikazuje aktivni podrazumevani šablon. Fabrički šablon je ugrađen u `bot-templates/default.json`: nema činjenice o osobi, koristi srpski kada ne prepozna jezik i nasleđuje globalni AI. Izmeni JSON, izaberi **Preview JSON** pa **Save**; **Restore factory defaults** vraća ugrađeni početni sadržaj. Izmena ne menja postojeće botove. Za njih odaberi **Apply defaults** u editoru ili grupno u listi.
+
+**Personality Templates** omogućava uređivanje sopstvenih šablona, pravljenje kopije i izvoz. U editoru **Templates** koristi **Apply template** ili **Import JSON**, odaberi sekcije i režim, izaberi **Preview**, pregledaj promene pa **Apply previewed changes**. Merge dopunjava postojeći sadržaj, Replace zamenjuje izabrane prisutne sekcije, a Fill popunjava samo nepostojeće vrednosti (ne menja postojeće `false` ili `0`). **History** vraća izabranu reviziju istim tokom pregleda; čuva se do 30 prethodnih konfiguracija.
+
+Primer prenosivog dokumenta:
+
+```json
+{
+  "format": "odigo-bot-personality",
+  "version": 2,
+  "profile": { "language": "Srpski" },
+  "config": {
+    "personality_prompt": "Odgovaraj prirodno i sažeto.\nNe izmišljaj lične podatke.",
+    "personality_settings": { "humor": 0, "empathy": 70 },
+    "communication_settings": { "typing_indicator": false },
+    "ai_overrides": { "inherit_global": true }
+  }
+}
+```
+
+Uvoz prihvata i stari izvoz v1 i postojeći Lana seed v1. Dokumenti ne sadrže tajne provajdera; prenosivi izvoz izostavlja njihove identifikatore i podrazumevano ne uključuje privatne i AI-only atribute. Ako pregled prijavi zanemarenu referencu provajdera, izaberi provajdera u **AI Settings**, ne u JSON-u.
+
+**Lana:** otvori postojeću Lanu u **Bots**, pa **Templates → Apply template → Lana → Merge**. Uključi privatne i AI-only atribute da preuzmeš kompletnu ličnost. Izaberi **Preview**, proveri izmene i potvrdi sa **Apply previewed changes**. To ne pravi drugi nalog niti menja avatar, razgovore ili aktivaciju.
+
+**AI:** postavi provajdera, model i kredencijale u globalnoj administraciji za AI. Bot može da nasledi tu konfiguraciju ili koristi lokalno izabrani provajder/model i sopstvene parametre generisanja. **Activate Bot** i **Enable AI** proveravaju konfiguraciju i kredencijale; status dostupnosti dodatno zavisi od rasporeda. **Test Chat → Validate offline** ne šalje zahtev. Slanje u test četu koristi isti AI adapter i može imati trošak, ali ne upisuje poruke u stvarne razgovore. Za grešku proveri globalni AI, dostupnost provajdera, model, kredencijale i budžet.
+
+### CLI i primena
+
+U istom serverskom okruženju u kojem je podešen `RADAR_DB_PATH`:
+
+```bash
+bash ~/odigo/seed-bot.sh --list
+bash ~/odigo/seed-bot.sh lana --dry-run
+bash ~/odigo/seed-bot.sh lana
+bash ~/odigo/seed-bot.sh lana --bot-id <uuid>
+bash ~/odigo/seed-bot.sh --default --bot-id <uuid>
+bash ~/odigo/seed-bot.sh --file ./personality.json --bot-id <uuid>
+bash ~/odigo/seed-bot.sh lana --create --name "Lana test"
+```
+
+Za Windows pokreni `node project/operations/seed-bot.mjs` sa istim argumentima. Za više aktivnih administratora navedi `--admin <uuid>`. Za više botova sa imenom Lana navedi `--bot-id <uuid>`. Podržan je i stari poziv `node project/operations/seed-bot.mjs <seed.json> <admin-id> [--overwrite]`, uključujući zaštitu revizije. Launcher učitava `~/odigo/.env` ako postoji; već izvezene promenljive imaju prednost. Ako servis dobija okruženje spolja, CLI pokreni sa istim izvezenim vrednostima. Za čuvanje lokalnih izvoza koristi direktorijum izvan repozitorijuma.
+
+Posle konzistentne rezervne kopije primeni verziju komandom `bash ~/deploy-odigo.sh --apply`. Aplikacija prilikom startovanja migrira postojeću bazu sa šeme 11 na 12. CLI namerno zahteva postojeću bazu i završenu migraciju. Ako prijavi staru šemu, proveri da aplikacija koristi istu putanju baze i da je uspešno pokrenuta nova verzija. Generisani `project/tmp/` se ne prati u Gitu.
