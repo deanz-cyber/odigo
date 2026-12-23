@@ -7,7 +7,7 @@ import { filters, finderVisibility, normalizePresenceStatus, offlineStatus, pres
 import { maxAvatarId } from './radar-avatars.mjs';
 import { openOperations, operationsSchema, releasesSchema } from './operations/admin.mjs';
 import { accountTypeColumn, migrateBotAccounts } from './operations/bots.mjs';
-import { migrateAiMessaging, openAiMessaging } from './operations/ai-messaging.mjs';
+import { migrateAiMessaging, migrateConversationTakeovers, openAiMessaging } from './operations/ai-messaging.mjs';
 import { migrateAiProviders, migrateAiCredentials } from './operations/ai-providers.mjs';
 import { migrateLegacyUsers } from './radar-user-migration.mjs';
 
@@ -19,7 +19,7 @@ const availableBotOwners = `SELECT b.account_id FROM odigo_bot_profiles b
     JOIN odigo_ai_settings ai ON ai.id=1
     WHERE b.ai_enabled=1 AND json_extract(ai.config,'$.global_enabled')=1
     AND odigo_bot_available(b.schedule_settings,unixepoch('subsec')*1000)`;
-const schemaVersion = 10;
+const schemaVersion = 11;
 const validChannels = ['stable', 'beta', 'dev'];
 const validPlatforms = ['desktop', 'android', 'web', 'server', 'api'];
 const validArchitectures = ['x64', 'arm64', 'universal', 'all'];
@@ -316,6 +316,7 @@ export function openRadarStore(filename = databasePath(), { requireExisting = fa
         if (version < 8) migrateAiProviders(db);
         if (version < 9) migrateAiMessaging(db);
         if (version < 10) migrateAiCredentials(db);
+        if (version < 11) migrateConversationTakeovers(db);
         if (version !== schemaVersion) db.exec(`PRAGMA user_version = ${schemaVersion}`);
         db.exec('COMMIT; PRAGMA foreign_keys = ON;');
         if (migration) console.info('User migration:', JSON.stringify(migration));
@@ -370,7 +371,7 @@ export function openRadarStore(filename = databasePath(), { requireExisting = fa
     }
     const messaging = openAiMessaging(db, transaction, {
         ai: operations.ai, settings: operations.settings, sessionIdle, persistMessage,
-        wakePresence: (id, since) => bumpPresence.run(id, since), audit: operations.auditAction,
+        wakePresence: (id, since) => bumpPresence.run(id, since), audit: operations.auditAction, role: operations.role,
     });
     operations.aiMessaging = messaging;
     const readWhere = 'm.id <= ? AND m.recipient_id = ? AND m.sender_id = ?';
@@ -399,11 +400,12 @@ export function openRadarStore(filename = databasePath(), { requireExisting = fa
             if (attempts === 1) db.prepare('DELETE FROM login_limits WHERE window_start < ?').run(now - 86400000);
             return attempts <= max;
         },
-        createSession(id, impersonated = false) {
+        createSession(id, impersonated = false, impersonator = null) {
             const token = (impersonated ? 'imp.' : '') + randomBytes(32).toString('base64url');
             const now = Date.now();
             db.prepare('DELETE FROM sessions WHERE last_used < ?').run(now - sessionIdle());
-            db.prepare('INSERT INTO sessions (token_hash,owner_id,last_used,impersonated) VALUES (?, ?, ?, ?)').run(tokenHash(token), id, now, Number(impersonated));
+            db.prepare('INSERT INTO sessions (token_hash,owner_id,last_used,impersonated,impersonator_id) VALUES (?,?,?,?,?)')
+                .run(tokenHash(token), id, now, Number(impersonated), impersonator);
             return token;
         },
         getSession(token) {
@@ -530,10 +532,19 @@ export function openRadarStore(filename = databasePath(), { requireExisting = fa
                 .all(before, ...participants, pageSize + 1);
             return { rows: rows.slice(0, pageSize).reverse(), historyBefore: rows.length > pageSize ? rows[pageSize - 1].id : null };
         },
-        sendMessage(owner, peer, text, requestId) {
+        changeTakeover(actor, token, body) {
+            return messaging.takeoverAction(actor, tokenHash(token), body);
+        },
+        sendMessage(owner, peer, text, requestId, impersonationToken = null) {
             return transaction(() => {
                 if (!db.prepare('SELECT 1 FROM accounts WHERE id = ? AND disabled = 0').get(peer)) return false;
                 const now = Date.now();
+                if (impersonationToken) {
+                    if (requestId && db.prepare('SELECT 1 FROM messages WHERE sender_id=? AND client_request_id=?')
+                        .get(owner, requestId)) return true;
+                    const status = messaging.manualTakeover(owner, peer, tokenHash(impersonationToken), now);
+                    if (status !== 200) return status;
+                }
                 const id = persistMessage(owner, peer, text, now, requestId);
                 if (id) messaging.enqueue(owner, peer, id, now);
                 return true;

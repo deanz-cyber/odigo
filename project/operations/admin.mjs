@@ -123,6 +123,8 @@ export const endpointPolicies = {
     'POST /api/admin/impersonate': [],
     'GET /api/admin/ai-activity': [],
     'POST /api/admin/ai-activity': [],
+    'GET /api/admin/ai-conversations': [],
+    'POST /api/admin/ai-conversations': [],
     'GET /api/admin/bots': [],
     'POST /api/admin/bots': [],
     'GET /api/admin/ai-providers': [],
@@ -216,7 +218,7 @@ export function openOperations(db, transaction, bumpPresence, createAccount) {
     });
     return {
         settings,
-        auditAction: (actor, action, target) => record.run(Date.now(), actor, action, target, '{}'),
+        auditAction: (actor, action, target, details = {}) => record.run(Date.now(), actor, action, target, JSON.stringify(details)),
         role,
         ...bots,
         ai,
@@ -372,13 +374,14 @@ export function openOperations(db, transaction, bumpPresence, createAccount) {
     };
 }
 
-export async function serveAdmin({ request, response, url, operations, actor, send, jsonBody, createImpersonationSession }) {
+export async function serveAdmin({ request, response, url, operations, actor, send, jsonBody, createImpersonationSession, changeTakeover }) {
     const role = operations.role(actor);
     if (!role || role === 'member') return send(response, 403, { error: 'Administrator access required.' });
     const key = request.method + ' ' + url.pathname;
     const adminOnly = new Set(['GET /api/admin/settings', 'PUT /api/admin/settings', 'GET /api/admin/audit',
         'POST /api/admin/impersonate', 'GET /api/admin/bots', 'POST /api/admin/bots', 'GET /api/admin/ai-providers',
-        'POST /api/admin/ai-providers', 'GET /api/admin/ai-activity', 'POST /api/admin/ai-activity', 'GET /api/admin/releases/id', 'GET /api/admin/releases', 'POST /api/admin/releases',
+        'POST /api/admin/ai-providers', 'GET /api/admin/ai-activity', 'POST /api/admin/ai-activity',
+        'GET /api/admin/ai-conversations', 'POST /api/admin/ai-conversations', 'GET /api/admin/releases/id', 'GET /api/admin/releases', 'POST /api/admin/releases',
         'PATCH /api/admin/releases', 'POST /api/admin/releases/publish', 'POST /api/admin/releases/withdraw',
         'POST /api/admin/releases/deprecate', 'DELETE /api/admin/releases',
         'POST /api/admin/releases/packages', 'DELETE /api/admin/releases/packages',
@@ -401,6 +404,11 @@ export async function serveAdmin({ request, response, url, operations, actor, se
             return send(response, 200, operations.aiMessaging.overview());
         case 'POST /api/admin/ai-activity':
             result = operations.aiMessaging.action(actor, await jsonBody(request, 4096));
+            break;
+        case 'GET /api/admin/ai-conversations':
+            return send(response, 200, operations.aiMessaging.conversations(url.searchParams.get('bot')?.slice(0, 36) ?? null, actor));
+        case 'POST /api/admin/ai-conversations':
+            result = changeTakeover(await jsonBody(request, 4096));
             break;
         case 'GET /api/admin/ai-providers':
             return send(response, 200, operations.ai.overview());

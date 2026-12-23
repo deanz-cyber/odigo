@@ -204,9 +204,13 @@ export function providerAdapter(provider) {
     return {
         listModels,
         checkConnection,
-        generateResponse({ model, messages, temperature, maximum_output_tokens }) {
+        generateResponse({ model, messages, temperature, maximum_output_tokens, direct_reply = false }) {
             if (typeof model !== 'string' || !modelPattern.test(model)) throw new Error('Invalid model.');
-            return call('/chat/completions', { model, messages, temperature, max_tokens: maximum_output_tokens, stream: false }, data => {
+            const request = { model, messages, temperature, max_tokens: maximum_output_tokens, stream: false };
+            if (direct_reply && model === 'openrouter/free' && provider.base_url === 'https://openrouter.ai/api/v1') {
+                request.reasoning = { effort: 'none' };
+            }
+            return call('/chat/completions', request, data => {
                 const choice = Array.isArray(data?.choices) ? data.choices[0] : undefined;
                 const input_tokens = tokens(data?.usage?.prompt_tokens);
                 const output_tokens = tokens(data?.usage?.completion_tokens);

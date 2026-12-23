@@ -1,3 +1,5 @@
+import { conversationControls } from './ai-panel.js';
+
 export function createBotView({ element, button, api, table, row, impersonate, inform, run }) {
     function select(options, value) {
         const control = element('select');
@@ -251,6 +253,9 @@ export function createBotView({ element, button, api, table, row, impersonate, i
         file.type = 'file';
         file.accept = '.json,application/json';
         const dialog = element('dialog');
+        const conversationDialog = element('dialog');
+        conversationDialog.className = 'panel bot-editor';
+        conversationDialog.setAttribute('aria-label', 'Bot conversations');
         dialog.className = 'panel bot-editor';
         dialog.setAttribute('aria-labelledby', 'bot-editor-title');
         const { wrap, body } = table(['Name', 'State', 'AI configuration', 'Actions']);
@@ -280,7 +285,15 @@ export function createBotView({ element, button, api, table, row, impersonate, i
                     edit(dialog, record, data.editor, () => load(after));
                     dialog.showModal();
                 }));
-                if (!bot.archived) actions.append(button('Login as User', () => impersonate(bot.id)));
+                if (!bot.archived) actions.append(button('Login as User', () => impersonate(bot.id)),
+                    button('Conversations', async () => {
+                        const controls = conversationControls({ element, button, api, table, row }, bot.id);
+                        await controls.refresh();
+                        if (!conversationDialog.isConnected || conversationDialog.open) return;
+                        conversationDialog.replaceChildren(element('h2', bot.name + ' conversations'), controls.panel,
+                            button('Close', () => conversationDialog.close()));
+                        conversationDialog.showModal();
+                    }));
                 actions.append(button(bot.archived ? 'Unarchive' : 'Archive', async () => {
                     await post('archive', { id: bot.id, revision: bot.revision, archived: !bot.archived });
                     await load(after);
@@ -319,6 +332,6 @@ export function createBotView({ element, button, api, table, row, impersonate, i
             void run(() => load());
         });
         await load();
-        return [element('h2', 'AI / Bots'), management, filters, wrap, paging, dialog];
+        return [element('h2', 'AI / Bots'), management, filters, wrap, paging, dialog, conversationDialog];
     };
 }

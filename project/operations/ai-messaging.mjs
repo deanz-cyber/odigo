@@ -140,11 +140,29 @@ function cleanReply(value, limit) {
     return text;
 }
 
-export function openAiMessaging(db, transaction, { ai, settings, sessionIdle, persistMessage, wakePresence, audit }) {
+export function migrateConversationTakeovers(db) {
+    db.exec(`
+        DROP TRIGGER odigo_ai_suspend;
+        DROP INDEX odigo_ai_takeover;
+        ALTER TABLE sessions ADD COLUMN impersonator_id TEXT REFERENCES accounts(id) ON DELETE CASCADE;
+        CREATE TABLE odigo_ai_takeovers (
+            bot_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+            peer_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+            admin_id TEXT REFERENCES accounts(id) ON DELETE CASCADE,
+            session_hash TEXT NOT NULL REFERENCES sessions(token_hash) ON DELETE CASCADE,
+            expires_at INTEGER NOT NULL,
+            PRIMARY KEY (bot_id, peer_id)
+        ) STRICT;
+        CREATE INDEX odigo_ai_takeovers_session ON odigo_ai_takeovers(session_hash);
+        CREATE INDEX odigo_ai_takeovers_expiry ON odigo_ai_takeovers(expires_at);
+        CREATE INDEX odigo_ai_jobs_conversation ON odigo_ai_jobs(bot_id, peer_id, id DESC);
+    `);
+}
+
+export function openAiMessaging(db, transaction, { ai, settings, sessionIdle, persistMessage, wakePresence, audit, role }) {
     const paused = db.prepare('SELECT paused FROM odigo_ai_queue_control WHERE id=1');
     const botState = db.prepare(`SELECT b.*, p.name, p.language, p.occupation, p.region, p.relationship, p.zodiac,
-        p.visibility, p.status, a.disabled,
-        (SELECT MAX(last_used) FROM sessions WHERE owner_id=a.id AND impersonated=1 AND last_used>=?) AS takeover_at
+        p.visibility, p.status, a.disabled
         FROM odigo_bot_profiles b JOIN accounts a ON a.id=b.account_id AND a.account_type='bot'
         JOIN profiles p ON p.id=a.id
         WHERE b.account_id=?`);
@@ -162,13 +180,48 @@ export function openAiMessaging(db, transaction, { ai, settings, sessionIdle, pe
         if (!ai.settings().global_enabled) return 'global_ai_disabled';
         if (!bot.ai_enabled) return 'bot_ai_disabled';
         if (bot.visibility !== finderVisibility.visible) return 'bot_hidden';
-        if (bot.takeover_at !== null) return 'takeover';
         return null;
     }
+    const takeoverRows = `SELECT t.*,p.name AS admin_name, s.last_used FROM odigo_ai_takeovers t
+        JOIN sessions s ON s.token_hash=t.session_hash LEFT JOIN profiles p ON p.id=t.admin_id`;
+    const takeoverAt = db.prepare(takeoverRows + ' WHERE t.bot_id=? AND t.peer_id=?');
+    const validTakeover = (row, now) => row && row.expires_at > now && row.last_used >= now - sessionIdle() &&
+        (row.admin_id === null || role(row.admin_id) === 'admin');
+    const activeTakeover = (botId, peerId, now) => {
+        const row = takeoverAt.get(botId, peerId);
+        return validTakeover(row, now) ? row : null;
+    };
     function conversation(botId, peerId, now) {
-        const bot = botState.get(now - sessionIdle(), botId);
+        const bot = botState.get(botId);
         const peer = peerState.get(peerId);
-        return { bot, peer, reason: peer ? eligibility(bot, peer) : 'human_ineligible' };
+        return { bot, peer, reason: peer ? eligibility(bot, peer) ??
+            (activeTakeover(botId, peerId, now) ? 'takeover' : null) : 'human_ineligible' };
+    }
+    const setTakeover = db.prepare(`INSERT INTO odigo_ai_takeovers VALUES (?,?,?,?,?)
+        ON CONFLICT (bot_id,peer_id) DO UPDATE SET admin_id=excluded.admin_id,
+        session_hash=excluded.session_hash,expires_at=excluded.expires_at`);
+    const removeTakeover = db.prepare('DELETE FROM odigo_ai_takeovers WHERE bot_id=? AND peer_id=?');
+    const cancelForTakeover = db.prepare(`UPDATE odigo_ai_jobs
+        SET status=CASE WHEN status='processing' THEN status ELSE 'cancelled' END,
+            error_code='takeover',updated_at=?
+        WHERE bot_id=? AND peer_id=? AND (status IN ('pending','retry','processing')
+            OR (status='failed' AND latest_message_id=?))`);
+    const sessionByHash = db.prepare('SELECT owner_id, impersonator_id, impersonated, last_used FROM sessions WHERE token_hash=?');
+    function acquireTakeover(botId, peerId, sessionHash, now) {
+        const session = sessionByHash.get(sessionHash);
+        if (!session || session.last_used < now - sessionIdle()) return 403;
+        const admin = session.impersonated ? session.impersonator_id : session.owner_id;
+        if (session.impersonated ? session.owner_id !== botId || (admin && role(admin) !== 'admin')
+            : role(admin) !== 'admin') return 403;
+        const current = activeTakeover(botId, peerId, now);
+        if (current && current.session_hash !== sessionHash && (!admin || current.admin_id !== admin)) return 409;
+        setTakeover.run(botId, peerId, admin, sessionHash, now + ai.settings().takeover_idle_minutes * 60_000);
+        cancelForTakeover.run(now, botId, peerId, latest.get(botId, peerId, botId, peerId)?.id ?? null);
+        if (!current && admin) audit(admin, 'ai.takeover.start', botId, { peer_id: peerId });
+        return 200;
+    }
+    function manualTakeover(botId, peerId, sessionHash, now) {
+        return botState.get(botId) && peerState.get(peerId) ? acquireTakeover(botId, peerId, sessionHash, now) : 200;
     }
     const isAvailable = (bot, now) => bot.status !== offlineStatus && available(bot.schedule_settings, now);
     db.function('odigo_bot_available', (schedule, now) => Number(available(schedule, now)));
@@ -284,7 +337,7 @@ export function openAiMessaging(db, transaction, { ai, settings, sessionIdle, pe
         const { job, owner, usage, bot, config, messages } = work;
         let result;
         try {
-            result = await providerAdapter(config.provider).generateResponse({ ...config, messages });
+            result = await providerAdapter(config.provider).generateResponse({ ...config, messages, direct_reply: true });
         } catch {
             result = { ok: false };
         }
@@ -350,7 +403,7 @@ export function openAiMessaging(db, transaction, { ai, settings, sessionIdle, pe
     }
 
     const retryable = ['configuration_unavailable', 'unknown_pricing', 'budget_unavailable', 'provider_configuration',
-        'provider_authentication', 'provider_model_or_request', 'daily_reply_limit'];
+        'provider_authentication', 'provider_model_or_request', 'daily_reply_limit', 'empty_completion'];
     const worker = { running: false, last_poll_at: null, last_error_at: null, last_error: null };
     function overview() {
         const now = Date.now();
@@ -359,7 +412,7 @@ export function openAiMessaging(db, transaction, { ai, settings, sessionIdle, pe
             paused: Boolean(paused.get().paused),
             worker: { ...worker, stalled: worker.running && now - worker.last_poll_at > 5000 },
             eligibility: bots.flatMap(({ account_id }) => {
-                const bot = botState.get(now - sessionIdle(), account_id);
+                const bot = botState.get(account_id);
                 if (!bot) return [];
                 const config = ai.resolveProviderForBot(account_id);
                 const provider = config?.provider;
@@ -367,7 +420,7 @@ export function openAiMessaging(db, transaction, { ai, settings, sessionIdle, pe
                 const configured = provider?.credential_mode === 'none' || Boolean(provider?.credential_ciphertext ||
                     (provider?.secret_reference && process.env[provider.secret_reference]));
                 return [{ bot: bot.name, ai_enabled: Boolean(bot.ai_enabled),
-                    takeover: bot.takeover_at !== null, available, inherits: parse(bot.ai_overrides).inherit_global !== false,
+                    available, inherits: parse(bot.ai_overrides).inherit_global !== false,
                     provider: provider?.name, model: config?.model, configured,
                     reason: eligibility(bot) ?? (!available ? 'bot_offline' : !config ? 'configuration_unavailable'
                         : !configured ? 'provider_configuration' : null) }];
@@ -382,6 +435,62 @@ export function openAiMessaging(db, transaction, { ai, settings, sessionIdle, pe
                 ...job, retryable: job.status === 'failed' && Date.now() - job.created_at <= jobLifetime && job.attempt_count < maxAttempts && retryable.includes(job.error_code),
             })),
         };
+    }
+    const conversationList = db.prepare(`
+        WITH bots AS (
+            SELECT account_id FROM odigo_bot_profiles WHERE (? IS NULL OR account_id=?)
+        ), pairs AS (
+            SELECT t.bot_id,t.peer_id FROM bots JOIN odigo_ai_takeovers t ON t.bot_id=bots.account_id
+            UNION SELECT m.sender_id,m.recipient_id FROM bots JOIN messages m ON m.sender_id=bots.account_id
+            UNION SELECT m.recipient_id,m.sender_id FROM bots JOIN messages m ON m.recipient_id=bots.account_id
+        )
+        SELECT pairs.bot_id,pairs.peer_id,b.name AS bot,p.name AS peer,
+            j.updated_at AS last_activity, j.status AS last_status,
+            (SELECT error_code FROM odigo_ai_jobs h WHERE h.bot_id=pairs.bot_id AND h.peer_id=pairs.peer_id
+                AND h.error_code IS NOT NULL ORDER BY h.id DESC LIMIT 1) AS last_reason
+        FROM pairs
+        JOIN profiles b ON b.id=pairs.bot_id
+        JOIN profiles p ON p.id=pairs.peer_id
+        JOIN accounts a ON a.id=p.id AND a.account_type='human'
+        LEFT JOIN odigo_ai_takeovers t ON t.bot_id=pairs.bot_id AND t.peer_id=pairs.peer_id
+        LEFT JOIN odigo_ai_jobs j ON j.id=(SELECT id FROM odigo_ai_jobs h
+            WHERE h.bot_id=pairs.bot_id AND h.peer_id=pairs.peer_id ORDER BY h.id DESC LIMIT 1)
+        ORDER BY COALESCE(t.expires_at>?,0) DESC, j.id DESC,pairs.bot_id,pairs.peer_id
+        LIMIT 100`);
+    function conversations(botId, actor) {
+        const now = Date.now();
+        return conversationList.all(botId, botId, now).map(row => {
+            const takeover = activeTakeover(row.bot_id, row.peer_id, now);
+            const { bot, reason } = conversation(row.bot_id, row.peer_id, now);
+            return { ...row, reason: reason ?? (!isAvailable(bot, now) ? 'bot_offline'
+                : paused.get().paused ? 'queue_paused' : !ai.resolveProviderForBot(row.bot_id) ? 'configuration_unavailable' : null),
+                owner: takeover ? takeover.admin_name ?? 'Legacy administrator session' : null,
+                expires_at: takeover?.expires_at ?? null,
+                can_release: Boolean(takeover && (takeover.admin_id === null || takeover.admin_id === actor)) };
+        });
+    }
+    function takeoverAction(actor, sessionHash, body) {
+        return transaction(() => {
+            const { action, bot_id: botId, peer_id: peerId } = body ?? {};
+            if (typeof botId !== 'string' || typeof peerId !== 'string' ||
+                botId.length > 36 || peerId.length > 36 || !botState.get(botId) || !peerState.get(peerId)) return { status: 400 };
+            const now = Date.now();
+            const session = sessionByHash.get(sessionHash);
+            if (!session || session.impersonated || session.owner_id !== actor ||
+                session.last_used < now - sessionIdle() || role(actor) !== 'admin') return { status: 403 };
+            if (action === 'takeover') {
+                const status = acquireTakeover(botId, peerId, sessionHash, now);
+                if (status !== 200) return { status, data: { error: 'This conversation cannot be taken over by your session.' } };
+            } else if (action === 'return_to_ai') {
+                const current = activeTakeover(botId, peerId, now);
+                if (!current || (current.admin_id !== null && current.admin_id !== actor)) {
+                    return { status: 409, data: { error: 'The takeover expired or belongs to another administrator.' } };
+                }
+                removeTakeover.run(botId, peerId);
+                audit(actor, 'ai.takeover.release', botId, { peer_id: peerId });
+            } else return { status: 400 };
+            return { status: 200, data: { updated: true } };
+        });
     }
     function action(actor, body) {
         return transaction(() => {
@@ -425,8 +534,11 @@ export function openAiMessaging(db, transaction, { ai, settings, sessionIdle, pe
         JOIN odigo_bot_profiles b ON b.account_id=a.id AND b.ai_enabled=1
         WHERE p.visibility=? AND p.status<>? AND odigo_bot_available(b.schedule_settings,?)`);
     let roster;
+    const expiredTakeover = db.prepare('SELECT 1 FROM odigo_ai_takeovers WHERE expires_at<=? LIMIT 1');
+    const purgeExpired = db.prepare('DELETE FROM odigo_ai_takeovers WHERE expires_at<=?');
     function refreshPresence() {
         const now = Date.now();
+        if (expiredTakeover.get(now)) purgeExpired.run(now);
         const next = new Set(ai.settings().global_enabled ? presence.all(finderVisibility.visible, offlineStatus, now).map(row => row.id) : []);
         const previous = roster ?? new Set();
         for (const id of new Set([...previous, ...next])) {
@@ -434,6 +546,6 @@ export function openAiMessaging(db, transaction, { ai, settings, sessionIdle, pe
         }
         roster = next;
     }
-    return { enqueue, processOne, overview, action, refreshPresence, worker,
+    return { enqueue, processOne, overview, action, refreshPresence, worker, manualTakeover, conversations, takeoverAction,
         concurrency: () => ai.settings().maximum_concurrent_requests };
 }

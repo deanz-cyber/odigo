@@ -374,7 +374,8 @@ async function handleRequest(request, response, publicOrigin) {
         if (url.pathname.startsWith('/api/admin/')) {
             if (impersonated) return send(response, 403, { error: 'Administrator access required.' });
             return await serveAdmin({ request, response, url, operations: store().operations, actor: session.id,
-                send, jsonBody, createImpersonationSession: id => store().createSession(id, true) });
+                send, jsonBody, createImpersonationSession: id => store().createSession(id, true, session.id),
+                changeTakeover: body => store().changeTakeover(session.id, key, body) });
         }
         if (request.method === 'POST' && url.pathname === '/api/session') {
             const profile = store().profile(session.id);
@@ -506,7 +507,10 @@ async function handleRequest(request, response, publicOrigin) {
             if (requestId !== undefined && (typeof requestId !== 'string' || !uuid.test(requestId))) {
                 return send(response, 400, { error: 'Zahtev za slanje poruke nije ispravan.' });
             }
-            if (!store().sendMessage(session.id, data.to, text, requestId ?? null)) {
+            const status = store().sendMessage(session.id, data.to, text, requestId ?? null, impersonated ? key : null);
+            if (status === 409) return send(response, 409, { error: 'Another administrator has taken over this conversation.' });
+            if (status === 403) return send(response, 403, { error: 'This administrator session cannot take over the conversation.' });
+            if (status !== true) {
                 return send(response, 400, { error: 'Izabrani sagovornik više nije dostupan.' });
             }
             return send(response, 201, { accepted: true });

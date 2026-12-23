@@ -203,6 +203,8 @@ export function createAiViews({ element, button, api, table, row, inform, run })
             { min: 1, max: 2000000, step: 1, required: true });
         const recent = input(form, 'Recent context messages', settings.recent_context_messages, 'number',
             { min: 1, max: 100, step: 1, required: true });
+        const takeoverIdle = input(form, 'Takeover inactivity (minutes)', settings.takeover_idle_minutes, 'number',
+            { min: 1, max: 1440, step: 1, required: true });
         const concurrency = input(form, 'Concurrent requests', settings.maximum_concurrent_requests, 'number',
             { min: 1, max: 100, step: 1, required: true });
         const timeout = input(form, 'Request timeout (ms)', settings.request_timeout_ms, 'number',
@@ -223,6 +225,7 @@ export function createAiViews({ element, button, api, table, row, inform, run })
                     default_model: model.value.trim() || null, temperature: temperature.valueAsNumber,
                     maximum_output_tokens: output.valueAsNumber, context_token_limit: context.valueAsNumber,
                     recent_context_messages: recent.valueAsNumber,
+                    takeover_idle_minutes: takeoverIdle.valueAsNumber,
                     maximum_concurrent_requests: concurrency.valueAsNumber, request_timeout_ms: timeout.valueAsNumber,
                     daily_budget: daily.value === '' ? null : daily.valueAsNumber,
                     monthly_budget: monthly.value === '' ? null : monthly.valueAsNumber,
@@ -236,6 +239,7 @@ export function createAiViews({ element, button, api, table, row, inform, run })
     }
     async function activity() {
         const activityEndpoint = 'admin/ai-activity';
+        const conversations = conversationControls({ element, button, api, table, row });
         const panel = element('section');
         const date = timestamp => timestamp == null ? '?' : new Date(timestamp).toLocaleString();
         const update = (action, id) => async () => {
@@ -261,10 +265,10 @@ export function createAiViews({ element, button, api, table, row, inform, run })
                 eligibility_changed: 'Eligibility changed while the job was queued',
                 newer_message: 'A newer conversation message superseded this job',
             })[code] ?? (code ? code.replaceAll('_', ' ') : '—');
-            const bots = table(['Bot', 'AI', 'Availability', 'Takeover', 'Provider / model', 'Eligibility']);
+            const bots = table(['Bot', 'AI', 'Availability', 'Provider / model', 'Eligibility']);
             for (const bot of eligibility) {
                 row(bots.body, [bot.bot, bot.ai_enabled ? 'Enabled' : 'Disabled',
-                    bot.available ? 'Available' : 'Unavailable', bot.takeover ? 'Active' : 'None',
+                    bot.available ? 'Available' : 'Unavailable',
                     bot.provider ? `${bot.provider} / ${bot.model} (${bot.inherits ? 'inherits global' : 'custom'}; ${bot.configured ? 'configured' : 'no credential'})` : '—',
                     bot.reason ? describe(bot.reason) : paused ? 'Queue paused' : 'Eligible']);
             }
@@ -283,8 +287,36 @@ export function createAiViews({ element, button, api, table, row, inform, run })
                 bots.wrap,
                 element('p', statuses.map(status => `${status}: ${totals.get(status) ?? 0}`).join(' ? ')), wrap);
         }
-        await update()();
-        return [element('h2', 'AI Activity'), panel];
+        await Promise.all([update()(), conversations.refresh()]);
+        return [element('h2', 'AI Activity'), panel, element('h3', 'Conversations'), conversations.panel];
     }
     return { providers, globalAi, activity };
+}
+export function conversationControls({ element, button, api, table, row }, botId = null) {
+    const panel = element('section');
+    const endpoint = 'admin/ai-conversations';
+    const query = botId ? '?bot=' + encodeURIComponent(botId) : '';
+    const date = value => value == null ? '—' : new Date(value).toLocaleString();
+    const describe = value => value?.replaceAll('_', ' ') ?? '—';
+    async function refresh() {
+        const conversations = await api(endpoint + query);
+        const { wrap, body } = table(['Bot', 'Peer', 'AI state', 'Takeover owner', 'Expires',
+            'Last AI activity', 'Last failure or skip', 'Action']);
+        for (const conversation of conversations) {
+            const { bot, peer, bot_id, peer_id, reason, owner, expires_at, can_release, last_status,
+                last_activity, last_reason } = conversation;
+            const change = action => async () => {
+                await api(endpoint, 'POST', { action, bot_id, peer_id });
+                await refresh();
+            };
+            const control = owner ? can_release ? button('Return to AI', change('return_to_ai')) : '—'
+                : button('Take Over', change('takeover'));
+            row(body, [bot, peer, owner ? 'Manual Takeover' : reason ? describe(reason) : 'AI Active',
+                owner ?? '—', date(expires_at), last_activity ? `${date(last_activity)} · ${last_status}` : '—',
+                describe(last_reason), control]);
+        }
+        panel.replaceChildren(button('Refresh conversations', refresh),
+            conversations.length ? wrap : element('p', 'No bot conversations.'));
+    }
+    return { panel, refresh };
 }

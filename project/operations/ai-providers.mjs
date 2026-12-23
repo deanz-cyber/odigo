@@ -73,11 +73,13 @@ const defaults = {
     global_enabled: false, default_model: null, temperature: 0.7, maximum_output_tokens: 512,
     context_token_limit: 8192, recent_context_messages: 16, maximum_concurrent_requests: 2, request_timeout_ms: 30000,
     daily_budget: null, monthly_budget: null, global_system_prompt: '', fallback_enabled: false,
+    takeover_idle_minutes: 15,
 };
 const settingsRules = {
     global_enabled: { type: 'boolean' }, default_model: { type: 'model' }, temperature: { min: 0, max: 2, fractional: true },
     maximum_output_tokens: { min: 1, max: 131072 }, context_token_limit: { min: 1, max: 2000000 },
     recent_context_messages: { min: 1, max: 100 },
+    takeover_idle_minutes: { min: 1, max: 1440 },
     maximum_concurrent_requests: { min: 1, max: 100 }, request_timeout_ms: { min: 1000, max: 120000 },
     daily_budget: { min: 0, max: 1000000, fractional: true, nullable: true },
     monthly_budget: { min: 0, max: 1000000, fractional: true, nullable: true },
@@ -219,7 +221,8 @@ export function openAiProviders(db, transaction, role, audit) {
     const delivered = db.prepare("UPDATE odigo_ai_usage SET status='delivered' WHERE id=? AND status='succeeded'");
 
     function updateSettings(body) {
-        body = { recent_context_messages: settings().recent_context_messages, ...body };
+        const current = settings();
+        body = { recent_context_messages: current.recent_context_messages, takeover_idle_minutes: current.takeover_idle_minutes, ...body };
         const { default_provider_id, fallback_provider_id, revision } = body;
         if (revision !== settings().revision) return result(409, { error: 'Reload settings before saving.' });
         if (!validFields(settingsRules, body) || body.maximum_output_tokens > body.context_token_limit ||
