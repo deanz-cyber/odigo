@@ -477,8 +477,8 @@ export function createBotView({ element, button, api, table, row, impersonate, i
                 next.custom_attributes = [...attributes.values()].map(read => read());
                 const nextProfile = { name: name.value, avatar_id: avatar.value === '' ? null : Number(avatar.value) };
                 for (const [key, control] of profileFields) {
-                    const value = key === 'visibility' ? Number(control.value) : control.value;
-                    if (value !== profile[key]) nextProfile[key] = value;
+                    if (control.value === String(profile[key] ?? '')) continue;
+                    nextProfile[key] = profileOptions[key].values.find(value => String(value) === control.value);
                 }
                 if (record.creation) {
                     if (!window.confirm('Create ' + nextProfile.name.trim() + ' with the settings reviewed in this form? AI starts disabled.')) return;
