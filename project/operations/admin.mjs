@@ -394,7 +394,8 @@ export async function serveAdmin({ request, response, url, operations, actor, se
     switch (key) {
         case 'GET /api/admin/session': return send(response, 200, { id: actor, role });
         case 'GET /api/admin/overview':
-            return send(response, 200, { ...operations.overview(), endpoints: endpointPolicies });
+            return send(response, 200, { ...operations.overview(), endpoints: endpointPolicies,
+                ...(role === 'admin' ? { messagePush: operations.messagePush.diagnostics() } : {}) });
         case 'GET /api/admin/users':
             if (url.searchParams.has('id')) {
                 result = operations.userDetails(url.searchParams.get('id'));

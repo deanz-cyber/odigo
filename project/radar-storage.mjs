@@ -11,6 +11,7 @@ import { migrateBotPersonalities } from './operations/bot-personalities.mjs';
 import { migrateAiMessaging, migrateConversationTakeovers, openAiMessaging } from './operations/ai-messaging.mjs';
 import { migrateAiProviders, migrateAiCredentials } from './operations/ai-providers.mjs';
 import { migrateLegacyUsers } from './radar-user-migration.mjs';
+import { migrateMessagePush, openMessagePush } from './operations/message-push.mjs';
 
 export const profileFields = ['id', 'name', 'topic', 'avatar_id', 'visibility', ...Object.keys(filters)];
 const editableFields = new Set(profileFields.filter(field => field !== 'id' && field !== 'name'));
@@ -20,7 +21,7 @@ const availableBotOwners = `SELECT b.account_id FROM odigo_bot_profiles b
     JOIN odigo_ai_settings ai ON ai.id=1
     WHERE b.ai_enabled=1 AND b.management_active=1 AND json_extract(ai.config,'$.global_enabled')=1
     AND odigo_bot_available(b.schedule_settings,unixepoch('subsec')*1000)`;
-const schemaVersion = 12;
+const schemaVersion = 13;
 const validChannels = ['stable', 'beta', 'dev'];
 const validPlatforms = ['desktop', 'android', 'web', 'server', 'api'];
 const validArchitectures = ['x64', 'arm64', 'universal', 'all'];
@@ -319,6 +320,7 @@ export function openRadarStore(filename = databasePath(), { requireExisting = fa
         if (version < 10) migrateAiCredentials(db);
         if (version < 11) migrateConversationTakeovers(db);
         if (version < 12) migrateBotPersonalities(db);
+        if (version < 13) migrateMessagePush(db);
         if (version !== schemaVersion) db.exec(`PRAGMA user_version = ${schemaVersion}`);
         db.exec('COMMIT; PRAGMA foreign_keys = ON;');
         if (migration) console.info('User migration:', JSON.stringify(migration));
@@ -352,6 +354,8 @@ export function openRadarStore(filename = databasePath(), { requireExisting = fa
     }
     const operations = openOperations(db, transaction, bumpPresence, createAccount);
     const sessionIdle = () => operations.settings().values.sessionIdleMinutes * 60_000;
+    const push = openMessagePush(db, transaction, sessionIdle);
+    operations.messagePush = push;
     const listGroups = owner => db.prepare(`SELECT g.id, g.name, m.peer_id
         FROM mobile_contact_groups g LEFT JOIN mobile_contact_group_members m
         ON m.owner_id = g.owner_id AND m.group_id = g.id
@@ -369,7 +373,9 @@ export function openRadarStore(filename = databasePath(), { requireExisting = fa
         unarchive.run(peer, owner);
         bump.run(peer);
         bump.run(owner);
-        return Number(inserted.lastInsertRowid);
+        const id = Number(inserted.lastInsertRowid);
+        push.enqueue(id, peer, now);
+        return id;
     }
     const messaging = openAiMessaging(db, transaction, {
         ai: operations.ai, settings: operations.settings, sessionIdle, persistMessage,
@@ -379,6 +385,10 @@ export function openRadarStore(filename = databasePath(), { requireExisting = fa
     const readWhere = 'm.id <= ? AND m.recipient_id = ? AND m.sender_id = ?';
 
     return {
+        push,
+        subscribePush(owner, session, device, token, preview) {
+            return push.subscribe(owner, tokenHash(session), device, token, preview);
+        },
         operations,
         close: () => db.close(),
         health: () => db.prepare('SELECT 1 AS ok').get().ok === 1,

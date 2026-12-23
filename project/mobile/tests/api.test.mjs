@@ -65,7 +65,10 @@ test('Visibility, status, mood and intention use the existing profile and Radar 
     result = await post(server.base, 'radar', { includeDemo: false, site: 'radio.example' }, alice.token);
     assert.deepEqual(await result.json(), []);
     result = await post(server.base, 'radar', {}, alice.token);
-    assert.equal((await result.json()).filter(person => person.demo).length, 4);
+    const radar = await result.json();
+    assert.ok(radar.some(person => person.id === bob.id && person.account_type === 'human'));
+    assert.deepEqual(radar.map(person => person.id), [bob.id]);
+    assert.ok(radar.every(person => person.demo === false && typeof person.name === 'string'));
 });
 
 test('Saved contacts are account-scoped, idempotent and respect hidden status', async () => {
@@ -82,6 +85,20 @@ test('Saved contacts are account-scoped, idempotent and respect hidden status', 
     const [hidden] = await (await post(server.base, route, {}, alice.token)).json();
     assert.equal(hidden.status, 'Van mreže');
     assert.deepEqual(await (await post(server.base, route, { peer: bob.id, saved: false }, alice.token)).json(), []);
+});
+
+test('Private push registration requires a session and is rebound on account changes', async () => {
+    const route = 'mobile/push';
+    const data = {device: randomUUID(), token: 'example-firebase-installation-token'};
+    assert.equal((await post(server.base, route, data)).status, 401);
+    assert.equal((await post(server.base, route, {...data, preview: 'true'}, alice.token)).status, 400);
+    const first = await (await post(server.base, route, data, alice.token)).json();
+    assert.match(first.binding, /^[a-f0-9-]{36}$/);
+    const second = await (await post(server.base, route, data, bob.token)).json();
+    assert.notEqual(first.binding, second.binding);
+    await post(server.base, route, {...data, token: null}, alice.token);
+    assert.deepEqual(await (await post(server.base, route, data, bob.token)).json(), second);
+    await post(server.base, route, {...data, token: null}, bob.token);
 });
 
 test('Long polling observes direct messages, retries are idempotent, read state persists', async () => {

@@ -1,6 +1,9 @@
 package place.run.odigo.mobile;
 
 import android.os.Bundle;
+import android.content.Intent;
+import androidx.activity.OnBackPressedCallback;
+import androidx.core.view.ViewCompat;
 
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
@@ -13,6 +16,8 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onResume() {
         super.onResume();
+        OdigoMessagingService.foreground = true;
+        OdigoInfoPlugin.tokenChanged();
         if (updater != null) updater.start();
     }
 
@@ -24,6 +29,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onPause() {
+        OdigoMessagingService.foreground = false;
         if (updater != null) updater.stop();
         super.onPause();
     }
@@ -32,6 +38,17 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(OdigoInfoPlugin.class);
         super.onCreate(savedInstanceState);
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override public void handleOnBackPressed() {
+                var decor = getWindow().getDecorView();
+                var insets = ViewCompat.getRootWindowInsets(decor);
+                if (insets != null && insets.isVisible(WindowInsetsCompat.Type.ime())) {
+                    new WindowInsetsControllerCompat(getWindow(), decor).hide(WindowInsetsCompat.Type.ime());
+                } else if (!OdigoInfoPlugin.back()) {
+                    moveTaskToBack(true);
+                }
+            }
+        });
         updater = new AndroidUpdater(this);
         OdigoMessagingService.createChannel(this);
         com.google.firebase.messaging.FirebaseMessaging.getInstance().subscribeToTopic("odigo_android_beta")
@@ -43,6 +60,12 @@ public class MainActivity extends BridgeActivity {
             requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 701);
         }
         hideSystemBars();
+    }
+
+    @Override public void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        OdigoInfoPlugin.tokenChanged();
     }
 
     @Override

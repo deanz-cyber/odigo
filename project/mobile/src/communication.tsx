@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { errorText, type History, type Message, type Person, type Request } from './model';
+import { errorText, isNative, type History, type Message, type Person, type Request } from './model';
 import { Avatar, Icon, Modal, PersonRow } from './visuals';
 
 const modes = [['Message', 'mail'], ['Link', 'link'], ['Chat', 'chat'], ['File', 'file']] as const;
@@ -12,38 +12,68 @@ function webLink(value: string) {
     } catch { return ''; }
 }
 
-export function Communication({ initial, people, api, close, refresh }: { initial?: Person; people: Person[];
-    api: Request; close: () => void; refresh: () => void }) {
-    const [recipients, setRecipients] = useState<Person[]>(initial ? [initial] : []);
+function savedDraft<T>(key: string, fallback: T): T {
+    if (!isNative) return fallback;
+    try { return JSON.parse(localStorage.getItem(key) ?? 'null') ?? fallback; }
+    catch { return fallback; }
+}
+
+function storeDraft(key: string, value: unknown) {
+    if (!isNative) return;
+    try {
+        if (value === null) localStorage.removeItem(key);
+        else localStorage.setItem(key, JSON.stringify(value));
+    } catch { /* Draft remains available in the current view. */ }
+}
+
+export function Communication({ initial, people, api, close, refresh, owner, sendWithEnter }: { initial?: Person; people: Person[];
+    api: Request; close: () => void; refresh: () => void; owner: string; sendWithEnter: boolean }) {
+    const draftKey = 'odigo-compose:' + owner + ':' + (initial?.id ?? 'new');
+    const [saved] = useState(() => savedDraft<{body: string; url: string; mode: Mode; attempts: [string, string][]; recipients: Person[]} | null>(draftKey, null));
+    const [recipients, setRecipients] = useState<Person[]>(saved?.recipients ?? (initial ? [initial] : []));
     const [adding, setAdding] = useState(false);
-    const [mode, setMode] = useState<Mode>('Message');
-    const [text, setText] = useState('');
-    const [url, setUrl] = useState('');
+    const [mode, setMode] = useState<Mode>(saved?.mode ?? 'Message');
+    const [text, setText] = useState(saved?.body ?? '');
+    const [url, setUrl] = useState(saved?.url ?? '');
     const [note, setNote] = useState('');
     const [busy, setBusy] = useState(false);
-    const attempts = useRef(new Map<string, string>());
+    const attempts = useRef(new Map(saved?.attempts));
+    const submitting = useRef(false);
+    useEffect(() => {
+        if (!submitting.current) {
+            storeDraft(draftKey, text || url ? {body: text, url, mode, recipients, attempts: [...attempts.current]} : null);
+        }
+    }, [draftKey, text, url, mode, recipients]);
 
     async function send(event: FormEvent) {
         event.preventDefault();
-        if (busy || !recipients.length || mode === 'Chat' || mode === 'File') return;
+        if (submitting.current || !recipients.length || mode === 'Chat' || mode === 'File') return;
         const link = mode === 'Link' ? webLink(url) : '';
         if (mode === 'Link' && !link) { setNote('Enter a valid HTTP or HTTPS link.'); return; }
         const body = [link, text.trim()].filter(Boolean).join('\n');
         if (!body || body.length > 1000) { setNote('Enter a message of up to 1,000 characters.'); return; }
         setNote('');
+        submitting.current = true;
         setBusy(true);
+        let remaining = recipients;
         try {
             for (const person of recipients) {
                 const key = JSON.stringify([person.id, body]);
                 const id = attempts.current.get(key) ?? crypto.randomUUID();
                 attempts.current.set(key, id);
+                storeDraft(draftKey, {body: text, url, mode, recipients: remaining, attempts: [...attempts.current]});
                 await api('messages', { to: person.id, text: body, requestId: id });
-                setRecipients(current => current.filter(row => row.id !== person.id));
+                remaining = remaining.filter(row => row.id !== person.id);
+                setRecipients(remaining);
+                storeDraft(draftKey, remaining.length ? {body: text, url, mode, recipients: remaining, attempts: [...attempts.current]} : null);
             }
+            setText('');
+            setUrl('');
             close();
         } catch (error) {
             setNote(errorText(error));
         } finally {
+            submitting.current = false;
             setBusy(false);
             refresh();
         }
@@ -104,10 +134,10 @@ export function Communication({ initial, people, api, close, refresh }: { initia
                     <button type="button" disabled aria-label="Text color">A</button>
                 </div>}
                 <label>{mode !== 'Message' && 'Message (optional)'}
-                    <textarea aria-label="Message" maxLength={1000} value={text} onChange={event => setText(event.target.value)}
+                    <textarea aria-label="Message" maxLength={1000} enterKeyHint={sendWithEnter ? 'send' : 'enter'} value={text} onChange={event => setText(event.target.value)}
                         placeholder={mode === 'Message' ? 'Write a message…' : ''} disabled={busy || mode === 'Chat' || mode === 'File'}
                         onKeyDown={event => {
-                            if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                            if (sendWithEnter && event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) {
                                 event.preventDefault();
                                 event.currentTarget.form?.requestSubmit();
                             }
@@ -140,17 +170,22 @@ function messageLine(line: string) {
 function mergeMessages(previous: Message[], next: Message[]) {
     return [...new Map([...previous, ...next].map(message => [message.id, message])).values()].sort((a, b) => a.id - b.id);
 }
-export function Conversation({ peer, owner, latest, api, close, compose, refresh, discover, details }: { peer: Person; owner: string;
-    latest: number; api: Request; close: () => void; compose: () => void; refresh: () => void; discover: () => void; details: () => void }) {
+export function Conversation({ peer, owner, latest, api, close, compose, refresh, discover, details, sendWithEnter, onRead }: {
+    peer: Person; owner: string; latest: number; api: Request; close: () => void; compose: () => void; refresh: () => void;
+    discover: () => void; details: () => void; sendWithEnter: boolean; onRead: (peer: string) => void }) {
     const [messages, setMessages] = useState<Message[]>([]);
     const [before, setBefore] = useState<number | null>(null);
     const [ready, setReady] = useState(false);
     const [error, setError] = useState('');
     const [loading, setLoading] = useState(false);
-    const [draft, setDraft] = useState('');
+    const draftKey = 'odigo-chat:' + owner + ':' + peer.id;
+    const [saved] = useState(() => savedDraft<{draft: string; attempt: { text: string; id: string } | null} | null>(draftKey, null));
+    const [draft, setDraft] = useState(saved?.draft ?? '');
     const [sending, setSending] = useState(false);
     const [sendError, setSendError] = useState('');
-    const sendAttempt = useRef<{ text: string; id: string } | null>(null);
+    const sendAttempt = useRef(saved?.attempt ?? null);
+    const submitting = useRef(false);
+    useEffect(() => { storeDraft(draftKey, draft ? {draft, attempt: sendAttempt.current} : null); }, [draftKey, draft]);
     const field = useRef<HTMLTextAreaElement>(null);
     const list = useRef<HTMLDivElement>(null);
     const newest = messages.at(-1)?.id;
@@ -204,13 +239,19 @@ export function Conversation({ peer, owner, latest, api, close, compose, refresh
             api('read', { peer: peer.id, through: inbound }).then(() => {
                 if (!active) return;
                 readThrough.current = Math.max(inbound, readThrough.current);
+                onRead(peer.id);
                 refresh();
             }).catch(() => {});
         }
         mark();
         document.addEventListener('visibilitychange', mark);
-        return () => { active = false; document.removeEventListener('visibilitychange', mark); };
-    }, [api, inbound, peer.id, refresh]);
+        window.addEventListener('online', mark);
+        return () => {
+            active = false;
+            document.removeEventListener('visibilitychange', mark);
+            window.removeEventListener('online', mark);
+        };
+    }, [api, inbound, peer.id, refresh, onRead]);
 
     async function older() {
         if (!before || loading) return;
@@ -225,17 +266,20 @@ export function Conversation({ peer, owner, latest, api, close, compose, refresh
     async function sendDirect(event: FormEvent) {
         event.preventDefault();
         const text = draft.trim();
-        if (!text || sending) return;
+        if (!text || submitting.current) return;
         const id = sendAttempt.current?.text === text ? sendAttempt.current.id : crypto.randomUUID();
         sendAttempt.current = { text, id };
+        storeDraft(draftKey, {draft, attempt: sendAttempt.current});
+        submitting.current = true;
         setSending(true); setSendError('');
         try {
             await api('messages', { to: peer.id, text, requestId: id });
             setDraft('');
             sendAttempt.current = null;
+            storeDraft(draftKey, null);
             refresh();
         } catch (err) { setSendError(errorText(err)); }
-        finally { setSending(false); }
+        finally { submitting.current = false; setSending(false); }
     }
     function insertToken(token: string) {
         const input = field.current;
@@ -275,10 +319,10 @@ export function Conversation({ peer, owner, latest, api, close, compose, refresh
                     </button>
                 </div>
                 <div className="direct-input">
-                    <textarea aria-label="Type a message" ref={field} maxLength={1000} rows={1}
+                    <textarea aria-label="Type a message" ref={field} maxLength={1000} rows={1} enterKeyHint={sendWithEnter ? 'send' : 'enter'}
                         value={draft} onChange={event => setDraft(event.target.value)} disabled={sending}
                         onKeyDown={event => {
-                            if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                            if (sendWithEnter && event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) {
                                 event.preventDefault();
                                 event.currentTarget.form?.requestSubmit();
                             }

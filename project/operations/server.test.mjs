@@ -147,17 +147,17 @@ test('Public Odigo site and administration on the shared production entry point'
     await t.test('Operational settings take effect, reject invalid updates and appear in the audit log', async () => {
         const token = adminToken;
         const initial = (await call('/api/admin/settings', { token })).data;
-        const changes = { registration: false, demoProfiles: false, demoMessaging: false,
-            headline: 'Configured Odigo', messageMaxLength: 120 };
+        const changes = { registration: false, headline: 'Configured Odigo', messageMaxLength: 120 };
         const update = body => call('/api/admin/settings', { method: 'PUT', token, body });
         assert.equal((await update({ revision: initial.revision, changes: { pollSeconds: 999 } })).status, 400);
+        assert.equal((await update({ revision: initial.revision, changes: { demoProfiles: false } })).status, 400);
         const saved = await update({ revision: initial.revision, changes });
         assert.equal(saved.status, 200);
         assert.equal((await update({ revision: initial.revision, changes })).status, 409);
         assert.equal((await call('/api/site')).data.headline, 'Configured Odigo');
         assert.equal((await post('register', { email: 'another@example.test', name: 'New', password })).status, 403);
-        assert.ok((await post('radar', {}, memberToken)).data.every(person => !person.demo));
-        assert.equal((await post('messages', { to: 'demo-1', text: 'Hello' }, memberToken)).status, 403);
+        assert.ok((await post('radar', { includeDemo: false }, memberToken)).data.every(person => person.account_type === 'human'));
+        assert.equal((await post('messages', { to: 'demo-1', text: 'Hello' }, memberToken)).status, 400);
         assert.equal((await post('messages', { to: adminId, text: 'a'.repeat(121) }, memberToken)).status, 400);
         assert.equal((await post('messages', { to: adminId, text: 'Normal message' }, memberToken)).status, 201);
         const audit = (await call('/api/admin/audit', { token })).data.events;

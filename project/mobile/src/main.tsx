@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { registerPlugin } from '@capacitor/core';
+import { registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import { createRoot } from 'react-dom/client';
 import { avatarGalleries, avatarGalleryIndex, defaultAvatarId } from '../../radar-avatars.mjs';
 import { startOdigoSound, useOdigoSounds } from './sounds';
@@ -12,7 +12,18 @@ import { Avatar, Icon, Modal, PersonRow, RadarFace, radarPageSize, Select, Sprit
 import './style.css';
 import { desktop, Activity, Light } from './desktop';
 
-const odigoInfo = registerPlugin<{ info(): Promise<{version: string; build: number; channel: string}> }>('OdigoInfo');
+const odigoInfo = registerPlugin<{
+    info(): Promise<{version: string; build: number; channel: string}>;
+    pushDevice(): Promise<{device: string; token: string}>;
+    bindPush(data: {account: string; binding: string}): Promise<void>;
+    clearPush(): Promise<{device?: string}>;
+    pendingPush(): Promise<{account?: string; peer?: string}>;
+    cancelPush(data: {peer: string}): Promise<void>;
+    pushPrivacy(data: {enabled: boolean; preview: boolean}): Promise<void>;
+    notificationSettings(): Promise<void>;
+    background(): Promise<void>;
+    addListener(event: 'pushChanged' | 'androidBack', callback: () => void): Promise<PluginListenerHandle>;
+}>('OdigoInfo');
 const nav = [['Contacts', 'contact'], ['Discover', 'radar'],
     ['Channels', 'channels'], ['Trending', 'trending']] as const;
 type View = typeof nav[number][0];
@@ -126,18 +137,19 @@ function useLive(api: Request) {
         let running = false;
         let queued = false;
         async function poll() {
-            if (controller.signal.aborted) return;
+            if (controller.signal.aborted || (isNative && document.hidden)) return;
             if (running) { queued = true; return; }
             running = true;
             const version = contactsVersion.current;
             const groupRevision = groupVersion.current;
             try {
                 const start = performance.now();
-                const current = await api<Snapshot>('sync', {}, controller.signal);
+                const signal = controller.signal;
+                const current = await api<Snapshot>('sync', {}, signal);
                 const elapsed = Math.round(performance.now() - start);
                 const [saved, groups] = await Promise.all([
-                    api<Person[]>('mobile/contacts', {}, controller.signal),
-                    api<ContactGroup[]>('mobile/groups', {}, controller.signal),
+                    api<Person[]>('mobile/contacts', {}, signal),
+                    api<ContactGroup[]>('mobile/groups', {}, signal),
                 ]);
                 if (controller.signal.aborted) return;
                 if (desktop) setSyncMs(elapsed);
@@ -197,6 +209,10 @@ function App({ account, updateAccount, signOut, restoreSession }: { account: Acc
     const { snapshot, contacts, setContacts, contactGroups, setContactGroups, online, syncMs, refresh } = useLive(api);
     const [view, setView] = useState<View>('Discover');
     const [panel, setPanel] = useState<Panel>(null);
+    const [sendWithEnter, setSendWithEnter] = useState(() => !isNative || localStorage.getItem('odigo-enter:' + account.id) === 'true');
+    const [privatePush, setPrivatePush] = useState(() => localStorage.getItem('odigo-private-push:' + account.id) !== 'false');
+    const [pushPreview, setPushPreview] = useState(() => localStorage.getItem('odigo-push-preview:' + account.id) === 'true');
+    const signingOut = useRef(false);
     const [chatDetails, setChatDetails] = useState(false);
     const [presenceMenu, setPresenceMenu] = useState<PresenceItem | null>(null);
     const [selected, setSelected] = useState<Person | undefined>();
@@ -261,6 +277,82 @@ function App({ account, updateAccount, signOut, restoreSession }: { account: Acc
         }
         if (next === 'filters') { setDraft(criteria); setDraftTopics(selectedTopics); }
     };
+    const backAction = useRef<() => void>(() => {});
+    backAction.current = () => {
+        if (chatDetails) closeDetails();
+        else if (presenceMenu) setPresenceMenu(null);
+        else if (panel === 'compose') selected ? open('conversation', selected) : open('inbox');
+        else if (panel === 'conversation') open('inbox');
+        else if (panel) close();
+        else void odigoInfo.background().catch(() => {});
+    };
+    useEffect(() => {
+        if (!isNative) return;
+        const listener = odigoInfo.addListener('androidBack', () => backAction.current()).catch(() => undefined);
+        return () => { void listener.then(handle => handle?.remove()); };
+    }, []);
+    useEffect(() => {
+        if (isNative) void odigoInfo.pushPrivacy({enabled: privatePush, preview: pushPreview}).catch(() => {});
+    }, [privatePush, pushPreview]);
+    useEffect(() => {
+        if (!isNative) return;
+        const controller = new AbortController();
+        let peer: string | undefined;
+        let registered = false;
+        let running = false;
+        let queued = false;
+        async function synchronizePush() {
+            if (document.hidden || controller.signal.aborted || signingOut.current) return;
+            if (running) { queued = true; return; }
+            running = true;
+            try {
+                const pending = await odigoInfo.pendingPush();
+                if (pending.account === account.id && pending.peer) peer = pending.peer;
+                if (peer) {
+                    const signal = controller.signal;
+                    const { messages } = await api<History>('history', {peer}, signal);
+                    if (controller.signal.aborted || signingOut.current) return;
+                    const other = messages.at(-1);
+                    if (other) {
+                        const inbound = other.from === peer;
+                        open('conversation', {id: peer, name: inbound ? other.fromName : other.toName,
+                            avatar_id: inbound ? other.fromAvatar : other.toAvatar, status: ''});
+                        refresh();
+                    }
+                    peer = undefined;
+                }
+                if (!registered) {
+                    const device = await odigoInfo.pushDevice();
+                    if (controller.signal.aborted || signingOut.current) return;
+                    const signal = controller.signal;
+                    const {binding} = await api<{binding: string}>('mobile/push', {...device, preview: !privatePush && pushPreview}, signal);
+                    if (!controller.signal.aborted && !signingOut.current) {
+                        await odigoInfo.bindPush({account: account.id, binding});
+                        registered = true;
+                    }
+                }
+            } catch {
+                // Resume, reconnection or the retry timer can complete pending work.
+            } finally {
+                running = false;
+                if (queued) { queued = false; void synchronizePush(); }
+            }
+        }
+        const onResume = () => { registered = false; void synchronizePush(); refresh(); };
+        const listener = odigoInfo.addListener('pushChanged', onResume).catch(() => undefined);
+        window.addEventListener('online', onResume);
+        const timer = window.setInterval(() => { if (!registered || peer) void synchronizePush(); }, 15000);
+        void synchronizePush();
+        return () => {
+            controller.abort();
+            clearInterval(timer);
+            window.removeEventListener('online', onResume);
+            void listener.then(handle => handle?.remove());
+        };
+    }, [account.id, api, refresh, privatePush, pushPreview]);
+    const cancelMessageNotification = useCallback((peer: string) => {
+        if (isNative) void odigoInfo.cancelPush({peer}).catch(() => {});
+    }, []);
     useEffect(() => {
         localStorage.setItem('odigo-discovery:' + account.id, JSON.stringify({ criteria, topics: selectedTopics }));
     }, [account.id, criteria, selectedTopics]);
@@ -684,6 +776,21 @@ function App({ account, updateAccount, signOut, restoreSession }: { account: Acc
                 </label>
                 <a className="classic-link" href={desktop ? "/classic/" : "/"} target={desktop ? "_blank" : undefined} rel="noopener noreferrer">Open Classic (Serbian)</a>
                 <label className="check"><input data-sound-toggle type="checkbox" checked={sound} onChange={toggleSound} /> Sound effects</label>
+                {isNative && <>
+                    <label className="check"><input type="checkbox" checked={sendWithEnter} onChange={event => {
+                        setSendWithEnter(event.target.checked);
+                        localStorage.setItem('odigo-enter:' + account.id, String(event.target.checked));
+                    }} /> Send with Enter</label>
+                    <label className="check"><input type="checkbox" checked={privatePush} onChange={event => {
+                        setPrivatePush(event.target.checked);
+                        localStorage.setItem('odigo-private-push:' + account.id, String(event.target.checked));
+                    }} /> Hide sender in notifications</label>
+                    {!privatePush && <label className="check"><input type="checkbox" checked={pushPreview} onChange={event => {
+                        setPushPreview(event.target.checked);
+                        localStorage.setItem('odigo-push-preview:' + account.id, String(event.target.checked));
+                    }} /> Include a message preview via Firebase</label>}
+                    <button className="metal-button wide" onClick={() => void odigoInfo.notificationSettings().catch(() => {})}>Android notification settings</button>
+                </>}
                 <fieldset className="version-info">
                     <legend>About &amp; Updates</legend>
                     {isNative && <><p>Installed Android: {installed ? 'v' + installed.version + ' (' + installed.channel + ') build ' + installed.build : 'Version unavailable'}</p><button className="metal-button wide" disabled={!installed || updateStatus === 'Checking…'} onClick={() => void checkAndroidUpdate()}>Check for updates</button><p role="status">{updateStatus}</p><a href={backendUrl("/android/")} target="_blank" rel="noopener noreferrer">Android downloads</a></>}
@@ -698,12 +805,14 @@ function App({ account, updateAccount, signOut, restoreSession }: { account: Acc
                 {error && <p role="alert">{error}</p>}
                 <button className="metal-button wide" disabled={busy} onClick={async () => {
                     setBusy(true);
+                    signingOut.current = true;
                     try {
+                        if (isNative) await odigoInfo.clearPush().catch(() => {});
                         await api('logout');
                         sessionStorage.removeItem('radar-session');
                         signOut();
                     } catch (err) { setError(errorText(err)); }
-                    finally { setBusy(false); }
+                    finally { signingOut.current = false; setBusy(false); }
                 }}>Sign Out</button>
             </div>
         </Modal>}
@@ -813,9 +922,9 @@ function App({ account, updateAccount, signOut, restoreSession }: { account: Acc
             </div>
         </Modal>}
         {panel === 'conversation' && currentPeer && <Conversation key={currentPeer.id} peer={currentPeer} owner={account.id}
-            latest={latest} api={api} close={close} refresh={refresh}
+            latest={latest} api={api} close={close} refresh={refresh} sendWithEnter={sendWithEnter} onRead={cancelMessageNotification}
             details={() => setChatDetails(true)} discover={() => { switchView('Discover'); close(); }} compose={() => open('compose', currentPeer)} />}
-        {panel === 'compose' && <Communication key={selected?.id ?? 'new'} initial={selected}
+        {panel === 'compose' && <Communication key={selected?.id ?? 'new'} initial={selected} owner={account.id} sendWithEnter={sendWithEnter}
             people={recipients} api={api} refresh={refresh} close={() => selected ? open('conversation', selected) : open('inbox')} />}
     </main>;
 }
@@ -863,8 +972,14 @@ function Root() {
     const [account, setAccount] = useState<Account | null>(null);
     const [restoring, setRestoring] = useState(true);
     const [restoreError, setRestoreError] = useState(false);
-    const signOut = useCallback(() => { saveSession(); setAccount(null); }, []);
-    const restoreSession = useCallback(() => { setAccount(null); setRestoring(true); }, []);
+    const signOut = useCallback(() => {
+        if (isNative) void odigoInfo.clearPush().catch(() => {});
+        saveSession(); setAccount(null);
+    }, []);
+    const restoreSession = useCallback(() => {
+        if (isNative) void odigoInfo.clearPush().catch(() => {});
+        setAccount(null); setRestoring(true);
+    }, []);
     const enter = (profile: Account, remember: boolean) => {
         saveSession(profile.token, isNative && remember);
         setAccount(profile);

@@ -16,6 +16,7 @@ import { hasGalleryAvatar } from './radar-avatars.mjs';
 import { hashPassword, normalizeEmail, rateKey, verifyPassword } from './radar-auth.mjs';
 import { openRadarStore } from './radar-storage.mjs';
 import { startAiWorker } from './operations/ai-queue-worker.mjs';
+import { startMessagePush } from './operations/message-push.mjs';
 import { serveAdmin } from './operations/admin.mjs';
 import { pages, renderLanding, renderPage, sitemap, robots } from './operations/seo.mjs';
 
@@ -371,6 +372,17 @@ async function handleRequest(request, response, publicOrigin) {
         }
         if (!session) return send(response, 401, { error: 'Sesija je istekla. Prijavi se ponovo.' });
         store().touchSession(key);
+        if (request.method === 'POST' && url.pathname === '/api/mobile/push') {
+            if (impersonated) return send(response, 403, { error: 'Push is unavailable for impersonated sessions.' });
+            const { device, token, preview } = await jsonBody(request);
+            if (typeof device !== 'string' || !uuid.test(device) ||
+                (preview !== undefined && typeof preview !== 'boolean') ||
+                (token !== null && (typeof token !== 'string' || !/^[\w:.-]{20,4096}$/.test(token)))) {
+                return send(response, 400, { error: 'Invalid push device.' });
+            }
+            if (!store().getSession(key)) return send(response, 401, { error: 'Session expired.' });
+            return send(response, 200, store().subscribePush(session.id, key, device, token, preview));
+        }
         if (url.pathname.startsWith('/api/admin/')) {
             if (impersonated) return send(response, 403, { error: 'Administrator access required.' });
             return await serveAdmin({ request, response, url, operations: store().operations, actor: session.id,
@@ -541,7 +553,9 @@ export function createPublicServer(address) {
 
 function attachAiWorker(server) {
     const current = store();
-    const stop = startAiWorker(current.operations.aiMessaging);
+    const stopAi = startAiWorker(current.operations.aiMessaging);
+    const stopPush = startMessagePush(current.push);
+    const stop = () => Promise.all([stopAi(), stopPush()]);
     const shutdown = () => {
         void stop();
         server.close();

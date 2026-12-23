@@ -91,7 +91,7 @@ function row(body, values) {
         typeof value === 'object' ? element('td', undefined, value) : element('td', String(value)))));
 }
 async function overview() {
-    const { accounts, disabled, activeAccounts, messages, contacts } = await api('admin/overview');
+    const { accounts, disabled, activeAccounts, messages, contacts, messagePush } = await api('admin/overview');
     const grid = element('dl');
     grid.className = 'metrics';
     for (const [label, value] of Object.entries({
@@ -100,7 +100,24 @@ async function overview() {
     })) {
         grid.append(element('div', undefined, element('dt', label), element('dd', value.toLocaleString())));
     }
-    return [element('h2', 'Overview'), grid];
+    const content = [element('h2', 'Overview'), grid];
+    if (messagePush) {
+        const diagnostics = element('dl');
+        diagnostics.className = 'metrics';
+        for (const [label, value] of Object.entries({
+            'Firebase configuration': messagePush.configured ? 'Configured' : 'Not configured',
+            'Registered devices': messagePush.registered, 'Valid registrations': messagePush.valid,
+            'Invalid tokens removed': messagePush.invalid, 'Obsolete registrations': messagePush.registered - messagePush.valid,
+            'Successful dispatches': messagePush.sent, 'Failed attempts': messagePush.failed,
+            Pending: messagePush.pending, Retrying: messagePush.retrying,
+            'Last success': messagePush.last_sent ? new Date(messagePush.last_sent).toLocaleString() : 'None',
+            'Last error': messagePush.last_error ?? 'None',
+        })) {
+            diagnostics.append(element('div', undefined, element('dt', label), element('dd', String(value))));
+        }
+        content.push(element('h2', 'Android message notifications'), diagnostics);
+    }
+    return content;
 }
 
 async function users(version) {

@@ -95,6 +95,20 @@ export class ApiError extends Error {
     constructor(public status: number, message: string) { super(message); }
 }
 export async function request<T>(endpoint: string, data: Payload = {}, token?: string, signal?: AbortSignal): Promise<T> {
+    if (endpoint === 'updates') return fetchResponse<T>(endpoint, data, token, signal);
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    if (signal?.aborted) abort();
+    else signal?.addEventListener('abort', abort, { once: true });
+    const timer = setTimeout(abort, 15000);
+    try {
+        return await fetchResponse<T>(endpoint, data, token, controller.signal);
+    } finally {
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', abort);
+    }
+}
+async function fetchResponse<T>(endpoint: string, data: Payload, token?: string, signal?: AbortSignal): Promise<T> {
     const response = await fetch(backendUrl('/api/' + endpoint), {
         method: endpoint === 'version' ? 'GET' : 'POST', headers: {
             'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}),

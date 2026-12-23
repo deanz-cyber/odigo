@@ -45,7 +45,8 @@ test('bot defaults, portable templates, history, activation and CLI survive sche
     store.close();
     store = null;
     const v11 = new DatabaseSync(path);
-    v11.exec(`DROP TRIGGER odigo_bot_cancel_deactivated; DROP TABLE odigo_bot_history; DROP TABLE odigo_bot_templates;
+    v11.exec(`DROP TABLE odigo_message_push; DROP TABLE odigo_push_devices; DROP TABLE odigo_push_stats;
+        DROP TRIGGER odigo_bot_cancel_deactivated; DROP TABLE odigo_bot_history; DROP TABLE odigo_bot_templates;
         ALTER TABLE odigo_bot_profiles DROP COLUMN management_active;
         ALTER TABLE odigo_bot_profiles DROP COLUMN template_id;
         PRAGMA user_version=11;`);
