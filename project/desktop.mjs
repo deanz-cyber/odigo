@@ -1,5 +1,5 @@
 import { availableDesktopUpdate } from './desktop-update.mjs';
-import { app, BrowserWindow, dialog, session, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, session, shell } from 'electron';
 import { readFileSync, appendFileSync, mkdirSync, statSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
@@ -53,16 +53,28 @@ async function openClient() {
             titleBarOverlay: { color: '#193459', symbolColor: '#e2f4ff', height: 40 } } : {}),
         backgroundColor: '#071929', autoHideMenuBar: true,
         icon: fileURLToPath(new URL('./mobile/dist/icon-512.png', import.meta.url)),
-        webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, webviewTag: false },
+        webPreferences: {
+            preload: fileURLToPath(new URL('./desktop-preload.cjs', import.meta.url)),
+            nodeIntegration: false, contextIsolation: true, sandbox: true, webviewTag: false,
+        },
     });
     log('BrowserWindow created');
     window.removeMenu();
     const client = window.webContents;
+    ipcMain.handle('odigo:installed-version', event => {
+        if (event.sender !== client || event.senderFrame !== client.mainFrame || event.senderFrame.url !== entry.href) {
+            throw new Error('Rejected installed-version request from an unexpected renderer.');
+        }
+        return app.getVersion();
+    });
     client.on('did-finish-load', () => log('Web client loaded'));
     client.on('did-fail-load', (_event, code, description, _url, mainFrame) => { if (mainFrame) log('Main frame load failed: ' + code + ' ' + description); });
     client.on('render-process-gone', (_event, details) => log('Renderer gone: ' + details.reason + ' ' + details.exitCode));
     window.on('unresponsive', () => log('Window unresponsive'));
-    window.on('closed', () => log('Window closed'));
+    window.on('closed', () => {
+        ipcMain.removeHandler('odigo:installed-version');
+        log('Window closed');
+    });
     const restrict = (event, destination) => {
         if (destination !== entry.href) event.preventDefault();
     };

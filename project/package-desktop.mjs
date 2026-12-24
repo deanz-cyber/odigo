@@ -15,7 +15,7 @@ try {
     await rm(join(folder, 'resources', 'default_app.asar'), { force: true });
     const target = join(folder, 'resources', 'app');
     await mkdir(join(target, 'mobile', 'dist'), { recursive: true });
-    for (const file of ['desktop.mjs', 'mobile/dist/icon-512.png']) {
+    for (const file of ['desktop.mjs', 'desktop-preload.cjs', 'mobile/dist/icon-512.png']) {
         await cp(join(root, file), join(target, file));
     }
     const config = JSON.parse(await readFile(join(root, 'clients.json'), 'utf8'));

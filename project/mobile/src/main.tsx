@@ -12,6 +12,12 @@ import { Avatar, Icon, Modal, PersonRow, RadarFace, radarPageSize, Select, Sprit
 import './style.css';
 import { desktop, Activity, Light } from './desktop';
 
+declare global {
+    interface Window {
+        odigoDesktop?: { getVersion(): Promise<string> };
+    }
+}
+
 const odigoInfo = registerPlugin<{
     info(): Promise<{version: string; build: number; channel: string}>;
     pushDevice(): Promise<{device: string; token: string}>;
@@ -240,8 +246,12 @@ function App({ account, updateAccount, signOut, restoreSession }: { account: Acc
     const [error, setError] = useState('');
     const [versionInfo, setVersionInfo] = useState<Record<string, { version: string; channel: string; build: number }> | null>(null);
     const [installed, setInstalled] = useState<{version: string; build: number; channel: string} | null>(null);
+    const [desktopVersion, setDesktopVersion] = useState<string | null>(null);
     const [updateStatus, setUpdateStatus] = useState('');
-    useEffect(() => { if (isNative) odigoInfo.info().then(setInstalled).catch(() => {}); }, []);
+    useEffect(() => {
+        if (isNative) odigoInfo.info().then(setInstalled).catch(() => {});
+        if (desktop) window.odigoDesktop?.getVersion().then(setDesktopVersion).catch(() => {});
+    }, []);
     async function checkAndroidUpdate() {
         if (!installed || updateStatus === 'Checking…') return;
         setUpdateStatus('Checking…');
@@ -262,6 +272,7 @@ function App({ account, updateAccount, signOut, restoreSession }: { account: Acc
     const unreadCount = snapshot.unread.reduce((sum, item) => sum + item.count, 0);
     const unreadLatest = Math.max(0, ...snapshot.unread.map(item => item.latestId));
     const latest = snapshot.messages.at(-1)?.id ?? 0;
+    const installedVersion = isNative ? installed?.version : desktop ? desktopVersion : versionInfo?.web?.version;
     const close = () => { setChatDetails(false); setPanel(null); setError(''); };
     const closeDetails = () => {
         if (chatDetails) { setChatDetails(false); setError(''); }
@@ -604,7 +615,7 @@ function App({ account, updateAccount, signOut, restoreSession }: { account: Acc
                 <button data-sound-toggle aria-label="Sound effects" aria-pressed={sound} onClick={toggleSound}>
                     <Icon name={sound ? 'sound':'muted'} size={16}/>Sound: {sound ? 'On':'Off'}<i/></button>
                 <label>Theme <Select aria="Desktop theme" value={theme} options={themes} onChange={setTheme}/></label>
-                <small>Odigo {versionInfo?.desktop && 'v'+versionInfo.desktop.version}</small>
+                <small>Odigo {installedVersion ? 'v' + installedVersion : 'version unavailable'}</small>
             </footer>
         </> : <>
         <header className="topbar"><Brand /><div className="header-actions">
@@ -794,7 +805,8 @@ function App({ account, updateAccount, signOut, restoreSession }: { account: Acc
                 <fieldset className="version-info">
                     <legend>About &amp; Updates</legend>
                     {isNative && <><p>Installed Android: {installed ? 'v' + installed.version + ' (' + installed.channel + ') build ' + installed.build : 'Version unavailable'}</p><button className="metal-button wide" disabled={!installed || updateStatus === 'Checking…'} onClick={() => void checkAndroidUpdate()}>Check for updates</button><p role="status">{updateStatus}</p><a href={backendUrl("/android/")} target="_blank" rel="noopener noreferrer">Android downloads</a></>}
-                    <p>Server-reported component versions</p>
+                    {!isNative && <p>Installed {desktop ? 'Desktop' : 'Web'}: {installedVersion ? 'v' + installedVersion : 'Version unavailable'}</p>}
+                    <p>Latest available component versions</p>
                     {versionInfo && Object.entries(versionInfo).map(([component, info]) => (
                         <div key={component} className="version-row">
                             <span className="version-label">{component.charAt(0).toUpperCase() + component.slice(1)}</span>

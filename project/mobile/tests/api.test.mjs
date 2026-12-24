@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
 import { after, before, test } from 'node:test';
@@ -13,6 +14,14 @@ before(async () => {
     bob = await register(server.base, 'Bob');
 });
 after(async () => { await server?.close(); });
+
+test('/api/version returns the deployed versions without caching', async () => {
+    const response = await fetch(server.base + '/api/version');
+    const deployed = JSON.parse(await readFile(new URL('../../versions.json', import.meta.url), 'utf8'));
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.equal((await response.json()).web.version, deployed.web.version);
+});
 
 test('Classic and Mobile entry points serve independently', async () => {
     const landing = await fetch(server.base + '/');

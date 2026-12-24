@@ -260,6 +260,7 @@ async function handleRequest(request, response, publicOrigin) {
         if (request.method === 'GET' && url.pathname === '/api/version') {
             const root = dirname(fileURLToPath(import.meta.url));
             const versions = JSON.parse(readFileSync(join(root, 'versions.json'), 'utf8'));
+            response.setHeader('Cache-Control', 'no-store');
             return send(response, 200, versions);
         }
         if (['GET', 'HEAD'].includes(request.method) && entry && Object.hasOwn(staticFiles, url.pathname)) {

@@ -30,6 +30,7 @@
     },
     "files": [
       "desktop.mjs",
+      "desktop-preload.cjs",
       "desktop-update.mjs",
       "update-security.mjs",
       "version.mjs",
