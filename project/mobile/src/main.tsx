@@ -632,7 +632,7 @@ function App({ account, updateAccount, signOut, restoreSession }: { account: Acc
             <button className="icon-button" aria-label="Profile and preferences" onClick={() => open('profile')}>
                 <Icon name="profile" /></button>
         </div></header>
-        <div className="presence" aria-label="Personal Presence">
+        <div className={`presence${isNative ? ' native-presence' : ''}`} aria-label="Personal Presence">
             {presence.map(item => {
                 const value = presenceValue(item);
                 const index = item.options.findIndex(([key]) => key === value);

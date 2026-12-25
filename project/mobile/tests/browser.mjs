@@ -92,6 +92,17 @@ try {
     watch(page);
     await observeAudio(page);
     await signIn(page, own);
+    assert.ok(await page.locator('.presence').evaluate(bar => {
+        bar.classList.add('native-presence');
+        try {
+            const buttons = [...bar.querySelectorAll('button')];
+            return buttons.length === 4 && getComputedStyle(bar).borderWidth === '0px' &&
+                buttons.every(button => getComputedStyle(button).borderWidth === '0px' &&
+                    button.querySelector('.legacy-sprite').getBoundingClientRect().width > 0 &&
+                    getComputedStyle(button.lastElementChild).display === 'none');
+        } finally { bar.classList.remove('native-presence'); }
+    }));
+    results.push('Android presence styling keeps icons visible without frames or text labels');
     const navigation = page.getByRole('navigation', { name: 'Main navigation' });
     assert.equal(await navigation.getByRole('button').count(), 4);
     assert.equal(await navigation.getByRole('button', { name: 'Radar', exact: true }).count(), 0);
@@ -121,7 +132,17 @@ try {
     const chat = page.getByRole('dialog', { name: 'Alex', exact: true });
     await chat.locator('.chat-title-avatar .avatar').waitFor();
     const draft = chat.getByRole('textbox', { name: 'Type a message' });
+    const initialHeight = (await draft.boundingBox()).height;
+    assert.ok(initialHeight >= 64);
+    await draft.fill('First line');
+    await draft.press('Enter');
+    await draft.press('End');
+    assert.equal(await draft.inputValue(), 'First line\n');
+    await draft.fill(Array.from({ length: 20 }, (_, index) => `Line ${index + 1}`).join('\n'));
+    assert.ok((await draft.boundingBox()).height > initialHeight);
+    assert.ok(await draft.evaluate(input => input.scrollHeight > input.clientHeight));
     await draft.fill('Draft stays here');
+    assert.equal((await draft.boundingBox()).height, initialHeight);
     await page.setViewportSize({ width: 390, height: 320 });
     await page.waitForFunction(() => {
         const input = document.querySelector('.conversation .direct-input textarea');

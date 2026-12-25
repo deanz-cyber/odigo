@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { errorText, isNative, type History, type Message, type Person, type Request } from './model';
 import { Avatar, Icon, Modal, PersonRow } from './visuals';
 
@@ -170,6 +170,11 @@ function messageLine(line: string) {
 function mergeMessages(previous: Message[], next: Message[]) {
     return [...new Map([...previous, ...next].map(message => [message.id, message])).values()].sort((a, b) => a.id - b.id);
 }
+function sizeChatField(field: HTMLTextAreaElement) {
+    field.style.height = '0px';
+    field.style.height = (field.scrollHeight + field.offsetHeight - field.clientHeight) + 'px';
+}
+
 export function Conversation({ peer, owner, latest, api, close, compose, refresh, discover, details, sendWithEnter, onRead }: {
     peer: Person; owner: string; latest: number; api: Request; close: () => void; compose: () => void; refresh: () => void;
     discover: () => void; details: () => void; sendWithEnter: boolean; onRead: (peer: string) => void }) {
@@ -188,6 +193,7 @@ export function Conversation({ peer, owner, latest, api, close, compose, refresh
     useEffect(() => { storeDraft(draftKey, draft ? {draft, attempt: sendAttempt.current} : null); }, [draftKey, draft]);
     const field = useRef<HTMLTextAreaElement>(null);
     const list = useRef<HTMLDivElement>(null);
+    const enterSends = sendWithEnter && (isNative || !window.matchMedia('(pointer: coarse)').matches);
     const newest = messages.at(-1)?.id;
     const readThrough = useRef(0);
 
@@ -204,6 +210,12 @@ export function Conversation({ peer, owner, latest, api, close, compose, refresh
     }, [api, peer.id, latest]);
 
     useEffect(() => { if (list.current) list.current.scrollTop = list.current.scrollHeight; }, [newest]);
+    useLayoutEffect(() => {
+        const history = list.current;
+        const nearBottom = history && history.scrollHeight - history.scrollTop - history.clientHeight < 80;
+        if (field.current) sizeChatField(field.current);
+        if (history && nearBottom) history.scrollTop = history.scrollHeight;
+    }, [draft]);
     useEffect(() => {
         const dialog = list.current?.closest('dialog');
         if (!dialog) return;
@@ -217,7 +229,8 @@ export function Conversation({ peer, owner, latest, api, close, compose, refresh
                 const nearBottom = history && history.scrollHeight - history.scrollTop - history.clientHeight < 80;
                 dialog.style.setProperty('--chat-height', (viewport?.height ?? window.innerHeight) + 'px');
                 dialog.style.setProperty('--chat-top', (viewport?.offsetTop ?? 0) + 'px');
-                if (history && (nearBottom || document.activeElement === field.current)) history.scrollTop = history.scrollHeight;
+                if (field.current) sizeChatField(field.current);
+                if (history && nearBottom) history.scrollTop = history.scrollHeight;
             });
         }
         resize();
@@ -319,15 +332,17 @@ export function Conversation({ peer, owner, latest, api, close, compose, refresh
                     </button>
                 </div>
                 <div className="direct-input">
-                    <textarea aria-label="Type a message" ref={field} maxLength={1000} rows={1} enterKeyHint={sendWithEnter ? 'send' : 'enter'}
-                        value={draft} onChange={event => setDraft(event.target.value)} disabled={sending}
+                    <textarea aria-label="Type a message" placeholder="Type a message" ref={field} maxLength={1000}
+                        rows={2} enterKeyHint={enterSends ? 'send' : 'enter'} autoCapitalize="sentences" spellCheck
+                        value={draft} onChange={event => setDraft(event.target.value)} readOnly={sending}
                         onKeyDown={event => {
-                            if (sendWithEnter && event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) {
+                            if (enterSends && event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) {
                                 event.preventDefault();
                                 event.currentTarget.form?.requestSubmit();
                             }
                         }} />
-                    <button className="metal-button" aria-label="Send message" disabled={sending || !draft.trim()}>
+                    <button className="metal-button" type="submit" aria-label="Send message" disabled={sending || !draft.trim()}
+                        onMouseDown={event => { if (document.activeElement === field.current) event.preventDefault(); }}>
                         <Icon name="send" />
                     </button>
                 </div>

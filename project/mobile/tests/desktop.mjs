@@ -11,6 +11,7 @@ try {
     await post(server.base,'presence',{avatar_id:10},owner.token);
     await mkdir('test-evidence',{recursive:true});
     const page = await browser.newPage({ viewport: {width:712,height:548} });
+    await page.addInitScript(() => { window.odigoDesktop = { getVersion: async () => '9.8.7' }; });
     page.setDefaultTimeout(5000);
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
@@ -26,6 +27,7 @@ try {
     await page.getByLabel('Password').fill('StudioTest-1234');
     await page.getByRole('button',{name:'Sign In',exact:true}).click();
     await page.locator('.radar-person').nth(5).waitFor();
+    await page.getByText('Odigo v9.8.7', { exact: true }).waitFor();
     await page.locator('.activity-row').nth(8).waitFor();
     await page.evaluate(() => Promise.all([...document.querySelectorAll('.avatar')].map(el => {
         const img = new Image();

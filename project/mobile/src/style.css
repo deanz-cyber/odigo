@@ -76,6 +76,13 @@ label { min-width: 0; }
 }
 .presence button:last-child { border: 0; }
 .presence button span:last-child { max-width: 76px; }
+.native-presence {
+    border: 0; border-radius: 0; background: transparent; box-shadow: none;
+}
+.native-presence button {
+    min-height: 48px; justify-content: center; border: 0; background: transparent;
+}
+.native-presence button > span:last-child { display: none; }
 .legacy-sprite {
     flex: none; display: inline-block; background-image: url('/sprites.png');
     background-repeat: no-repeat; image-rendering: pixelated;
@@ -341,14 +348,22 @@ dialog::backdrop { background: #000e1bbf; }
 .chat-title-avatar { display: inline-flex; vertical-align: middle; margin-inline-end: 8px; }
 
 /* Keep the existing conversation inside the visible viewport, including IME resize. */
-dialog.conversation[open] { display: flex; flex-direction: column; overflow: hidden; }
+dialog.conversation[open] {
+    display: flex; flex-direction: column; overflow: hidden;
+    width: min(calc(100% - 20px), 640px); height: min(85dvh, 720px);
+}
 .conversation .dialog-title { flex: 0 0 auto; }
 .conversation .dialog-body { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow: hidden; }
 .conversation .message-history { flex: 1 1 auto; min-height: 0; max-height: none; overflow-y: auto; }
 .conversation .message-history > * { flex-shrink: 0; }
 .conversation .direct-message { flex: 0 0 auto; min-width: 0; }
-.conversation .direct-input textarea { min-height: 44px; height: 44px; max-height: 80px; resize: none; font-size: 16px; }
-.conversation .direct-input > button { flex: 0 0 44px; min-width: 44px; min-height: 44px; padding: 0; }
+.conversation .direct-input { align-items: flex-end; }
+.conversation .direct-input textarea {
+    box-sizing: border-box; min-height: 64px; max-height: clamp(64px, calc(var(--chat-height, 100dvh) * .34), 176px);
+    resize: none; overflow-y: auto; overscroll-behavior: contain;
+    padding: 9px 12px; border-radius: 16px; font-size: 16px; line-height: 22px; font-weight: 400;
+}
+.conversation .direct-input > button { flex: 0 0 48px; min-width: 48px; min-height: 48px; padding: 0; border-radius: 50%; }
 @media (max-width: 600px), (pointer: coarse) {
     dialog.conversation[open] {
         position: fixed; inset: auto; top: var(--chat-top, 0px); left: 0; margin: 0;
