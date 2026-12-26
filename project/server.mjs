@@ -18,7 +18,7 @@ import { openRadarStore } from './radar-storage.mjs';
 import { startAiWorker } from './operations/ai-queue-worker.mjs';
 import { startMessagePush } from './operations/message-push.mjs';
 import { serveAdmin } from './operations/admin.mjs';
-import { callAction } from './operations/livekit-calls.mjs';
+import { callAction, callsEnabled } from './operations/livekit-calls.mjs';
 import { pages, renderLanding, renderPage, sitemap, robots } from './operations/seo.mjs';
 
 const loopback = '127.0.0.1';
@@ -358,6 +358,15 @@ async function handleRequest(request, response, publicOrigin) {
             setRememberedLogin(response, url, rememberedLoginCookie(request), remember === true ? profile.id : undefined);
             return send(response, 200, { ...profile, token: store().createSession(profile.id) });
         }
+        if (request.method === 'POST' && url.pathname === '/api/mobile/calls/push') {
+            if (!callsEnabled()) return send(response, 404, { error: 'Not found.' });
+            const data = await jsonBody(request);
+            if (!['status', 'decline'].includes(data.action)) return send(response, 400, { error: 'Invalid action.' });
+            const current = store();
+            const result = current.callPush.check(data);
+            if (result?.declined) await deliverCallPush(current, publicOrigin, data.id);
+            return send(response, result ? 200 : 404, result ?? { error: 'Call unavailable.' });
+        }
         const key = request.headers.authorization?.replace(/^Bearer /, '');
         const impersonated = key?.startsWith('imp.');
         if (request.method === 'POST' && url.pathname === '/api/logout') {
@@ -510,13 +519,18 @@ async function handleRequest(request, response, publicOrigin) {
             return send(response, 200, matches.map(publicProfile));
         }
         if (request.method === 'POST' && url.pathname === '/api/mobile/calls') {
-            if (process.env.ODIGO_DEV_CALLS !== '1') return send(response, 404, { error: 'Not found.' });
+            if (!callsEnabled()) return send(response, 404, { error: 'Not found.' });
             const data = await jsonBody(request);
-            if (impersonated || !validPeer(data.peer, session.id) ||
-                !store().canUseCalls(session.id) || !store().canUseCalls(data.peer)) {
+            const globalStatus = data.action === 'status' && data.peer === undefined;
+            if (impersonated || !store().canUseCalls(session.id) || (!globalStatus &&
+                (!validPeer(data.peer, session.id) || !store().canUseCalls(data.peer)))) {
                 return send(response, 403, { error: 'Calls are unavailable for this contact.' });
             }
-            const result = await callAction(session.id, data);
+            const current = store();
+            const result = await callAction(current, session.id, data);
+            if (result.status < 300 && ['invite', 'accept', 'end'].includes(data.action)) {
+                await deliverCallPush(current, publicOrigin, result.body.call?.id ?? data.id);
+            }
             return send(response, result.status, result.body);
         }
         if (request.method === 'POST' && url.pathname === '/api/messages') {
@@ -552,6 +566,14 @@ async function handleRequest(request, response, publicOrigin) {
     }
 }
 
+async function deliverCallPush(current, origin, callId) {
+    try {
+        await current.callPush.drain(origin, AbortSignal.timeout(3000), callId);
+    } catch (error) {
+        console.error('Call push queue:', error.code ?? error.name);
+    }
+}
+
 export function createPublicServer(address) {
     const origin = new URL(address);
     if (origin.protocol !== 'https:' || origin.href !== origin.origin + '/') {
@@ -560,16 +582,19 @@ export function createPublicServer(address) {
     database ??= openRadarStore(undefined, { requireExisting: true });
     const server = http.createServer((request, response) => handleRequest(request, response, origin));
 
-    attachAiWorker(server);
+    attachAiWorker(server, origin);
 
     return server;
 }
 
-function attachAiWorker(server) {
+function attachAiWorker(server, origin) {
     const current = store();
     const stopAi = startAiWorker(current.operations.aiMessaging);
     const stopPush = startMessagePush(current.push);
-    const stop = () => Promise.all([stopAi(), stopPush()]);
+    const stopCallPush = startMessagePush({
+        deliver: (_, signal) => current.callPush.deliver(origin, signal),
+    });
+    const stop = () => Promise.all([stopAi(), stopPush(), stopCallPush()]);
     const shutdown = () => {
         void stop();
         server.close();

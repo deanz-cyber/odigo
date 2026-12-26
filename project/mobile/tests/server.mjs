@@ -5,12 +5,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
-export async function startTestServer() {
+export async function startTestServer(env = {}) {
     const directory = await mkdtemp(join(tmpdir(), 'odigo-mobile-test-'));
     const database = join(directory, 'test.sqlite');
     const child = spawn(process.execPath, ['server.mjs'], {
         cwd: new URL('../../', import.meta.url), stdio: ['ignore', 'pipe', 'pipe'],
-        env: { ...process.env, RADAR_PORT: '0', RADAR_DB_PATH: database, RADAR_LAN_IP: '' },
+        env: { ...process.env, ...env, RADAR_PORT: '0', RADAR_DB_PATH: database, RADAR_LAN_IP: '' },
     });
     const lines = createInterface({ input: child.stdout });
     let stderr = '';

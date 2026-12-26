@@ -91,7 +91,7 @@ function row(body, values) {
         typeof value === 'object' ? element('td', undefined, value) : element('td', String(value)))));
 }
 async function overview() {
-    const { accounts, disabled, activeAccounts, messages, contacts, messagePush } = await api('admin/overview');
+    const { accounts, disabled, activeAccounts, messages, contacts, messagePush, calls } = await api('admin/overview');
     const grid = element('dl');
     grid.className = 'metrics';
     for (const [label, value] of Object.entries({
@@ -101,6 +101,30 @@ async function overview() {
         grid.append(element('div', undefined, element('dt', label), element('dd', value.toLocaleString())));
     }
     const content = [element('h2', 'Overview'), grid];
+    if (calls) {
+        const metrics = element('dl');
+        metrics.className = 'metrics';
+        for (const [label, value] of Object.entries({
+            'Server switch': calls.enabled ? 'On' : 'Off',
+            LiveKit: calls.livekitConfigured ? 'Configured' : 'Not configured',
+            'Call FCM': calls.firebaseConfigured ? 'Configured' : 'Not configured',
+            Active: calls.active, Completed: calls.completed, Missed: calls.missed,
+            'Total seconds': Math.round(calls.duration / 1000),
+            'Average seconds': Math.round(calls.average / 1000),
+        })) metrics.append(element('div', undefined, element('dt', label), element('dd', String(value))));
+        const probe = element('button', 'Check LiveKit connection');
+        const result = element('p');
+        result.setAttribute('role', 'status');
+        probe.onclick = async () => {
+            probe.disabled = true;
+            try { result.textContent = (await api('admin/calls/check', 'POST', {})).status; }
+            catch { result.textContent = 'Unable to run LiveKit check'; }
+            finally { probe.disabled = false; }
+        };
+        const configure = element('button', 'Call settings');
+        configure.onclick = () => show('settings');
+        content.push(element('h2', 'Communication: Voice & Video'), metrics, configure, probe, result);
+    }
     if (messagePush) {
         const diagnostics = element('dl');
         diagnostics.className = 'metrics';

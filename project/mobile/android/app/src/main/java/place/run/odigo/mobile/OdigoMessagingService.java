@@ -26,7 +26,7 @@ public class OdigoMessagingService extends FirebaseMessagingService {
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         for (android.service.notification.StatusBarNotification notification : manager.getActiveNotifications()) {
             String tag = notification.getTag();
-            if (tag != null && tag.startsWith("odigo:")) manager.cancel(tag, notification.getId());
+            if (tag != null && (tag.startsWith("odigo:") || tag.startsWith("odigo-call:"))) manager.cancel(tag, notification.getId());
         }
     }
     static void createChannel(android.content.Context context) {
@@ -45,6 +45,10 @@ public class OdigoMessagingService extends FirebaseMessagingService {
     }
     @Override public void onMessageReceived(RemoteMessage message) {
         String type = message.getData().get("type");
+        if ("call".equals(type)) {
+            OdigoCallNotification.receive(this, message.getData());
+            return;
+        }
         if (!"update".equals(type) && !"message".equals(type)) return;
         createChannel(this);
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)

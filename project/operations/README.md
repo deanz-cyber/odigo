@@ -27,6 +27,22 @@ Pri prvom pokretanju sa šemom v6, server atomarno migrira postojeću bazu i bel
 node operations/bootstrap.mjs email-postojeceg-admina@example.com
 ```
 
+## Voice & Video Calls — interna Android beta
+
+1. Pre primene napravi konzistentan SQLite backup (`sqlite3 "$RADAR_DB_PATH" ".backup /privatno/odigo-pre-calls.sqlite"` ako je CLI dostupan). Ne kopiraj samo glavni SQLite fajl dok radi WAL i ne menjaj `RADAR_DB_PATH`. Na prvom startu dodaju se samo tabele poziva, istorije čitanja i FCM reda za postojeću šemu 13.
+2. U staging kopiji novog commita, iz korena repozitorijuma, pokreni `npm ci --prefix project --omit=dev --ignore-scripts`, `npm ci --prefix project/mobile` i `npm run --prefix project/mobile build`. Obnovljeni `project/mobile/dist` prenesi uz serverski kod; nije deo commita. cPanel Application Root ostaje serverski direktorijum sa `radar-web.cjs` (startup file), postojećim Node.js 22.13+ i istim javnim HTTPS domenom.
+3. Zadrži `RADAR_DB_PATH`, `RADAR_PUBLIC_ORIGIN`, `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` i `ODIGO_FIREBASE_CREDENTIALS` (apsolutna putanja do postojećeg servisnog JSON-a u privatnom direktorijumu). Postavi `ODIGO_CALLS_ENABLED=0` za prvi restart kroz cPanel; zatim `1` i ponovo restartuj za test. Ako novi flag nije postavljen, koristi se `ODIGO_DEV_CALLS`. Opcioni `ODIGO_CALL_RING_SECONDS` (10–120) ima prednost nad admin vrednošću.
+4. cPanel Cron Jobs: jednom u minutu, istim Node binarnim fajlom i direktorijumom kao aplikacija. Cron ne nasleđuje Passenger promenljive. U zasebnom privatnom shell env fajlu (dozvole 0600, van web root-a) upiši iste vrednosti za `RADAR_DB_PATH`, `RADAR_PUBLIC_ORIGIN`, flag i `ODIGO_FIREBASE_CREDENTIALS`. Cron ne koristi LiveKit ključ. Primer, prilagodi apsolutne putanje:
+
+   ```cron
+   * * * * * /bin/bash -c 'set -a; source /home/USER/.odigo-calls-cron.env && cd /home/USER/APP && exec /ABS/PATH/TO/node operations/calls-maintenance.mjs' >> /home/USER/odigo-calls-cron.log 2>&1
+   ```
+
+   Zahtev za poziv odmah pokušava slanje; cron nezavisno obrađuje dospele poslove i istek poziva. Cron od jednog minuta nije garancija ponovnog FCM pokušaja unutar kratkog zvonjenja. Android 2.0.4 zadržava prethodni pozivni API, ali nema nove nativne notifikacije.
+5. U Admin → Overview proveri **Check LiveKit connection**; u Settings proveri voice/video prekidače i trajanje zvonjenja. Na dva fizička Androida proveri prijem u prvom planu i pri zaključanom ekranu, odbijanje, razgovor, prekid i propušten poziv. Globalni flag nije allowlista: na deljenoj produkciji omogućava pozive svim podobnim ljudskim nalozima. Za strogo zatvorenu betu ostavi ga ugašenog na javnoj aplikaciji i testiraj na izolovanoj Passenger instanci sa kopijom baze i pristupom samo za testere. Za gašenje vrati flag na `0` u Passengeru i cron okruženju, pa restartuj aplikaciju; ne vraćaj staru bazu preko novih korisničkih podataka.
+
+Potpisani Android build kasnije, na Windowsu iz korena repozitorijuma: postavi postojeće `ODIGO_ANDROID_KEYSTORE`, `ODIGO_ANDROID_STORE_PASSWORD`, `ODIGO_ANDROID_KEY_ALIAS`, `ODIGO_ANDROID_KEY_PASSWORD` izvan Git-a i koristi JDK 21 i Android SDK. Pokreni `node release-clients.mjs android --check`, zatim `node release-clients.mjs android --ci`. Build podiže Android 2.0.4 (8) na 2.0.5 (9) i piše u `project/release/2.0.5/android/`; ne objavljuje APK. Zadrži isti produkcijski potpis i Firebase projekat radi nadogradnje.
+
 ## Administracija
 
 - **Overview** prikazuje ukupan broj naloga, suspendovane naloge, naloge sa važećom sesijom, broj kontakata i poruka.

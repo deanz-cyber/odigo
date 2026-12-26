@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, mkdtemp, rm } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
+import { execFile } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
 import { after, before, test } from 'node:test';
 import { post, register, startTestServer } from './server.mjs';
 
@@ -297,4 +301,123 @@ test('admin draft -> package -> publish -> update notification -> withdraw', asy
     assert.equal(await check(),null);
     assert.equal((await create('/withdraw?id='+id,{})).status,200);
     assert.equal(await poll('2.0.1'),null);
+});
+
+test('Calls are global, atomic, device-scoped and persisted in chat history', async t => {
+    const fixture = await startTestServer({
+        ODIGO_CALLS_ENABLED: '1', LIVEKIT_URL: 'wss://livekit.example.test',
+        LIVEKIT_API_KEY: 'test-key', LIVEKIT_API_SECRET: 'fixture-only-not-a-service-secret',
+    });
+    t.after(() => fixture.close());
+    const a = await register(fixture.base, 'Call Alpha');
+    const b = await register(fixture.base, 'Call Beta');
+    const c = await register(fixture.base, 'Call Other');
+    const call = (user, data) => post(fixture.base, 'mobile/calls', data, user?.token);
+    assert.equal((await call(null, { action: 'status' })).status, 401);
+    const results = await Promise.all([
+        call(a, { action: 'invite', peer: b.id, mode: 'video', device: 'a-phone' }),
+        call(b, { action: 'invite', peer: a.id, mode: 'voice', device: 'b-phone' }),
+    ]);
+    assert.deepEqual(results.map(r => r.status).sort(), [201, 409]);
+    const [caller, callee] = results[0].status === 201 ? [a, b] : [b, a];
+    const id = (await results.find(r => r.status === 201).json()).call.id;
+    const offered = await (await call(callee, { action: 'status' })).json();
+    assert.equal(offered.call.id, id);
+    assert.equal(offered.call.person.name, caller === a ? 'Call Alpha' : 'Call Beta');
+    assert.equal((await call(c, { action: 'join', peer: caller.id, id })).status, 409);
+    assert.equal((await call(callee, { action: 'join', peer: caller.id, id, device: 'picked' })).status, 400);
+    assert.equal((await call(callee, { action: 'accept', peer: caller.id, id, device: 'picked' })).status, 200);
+    assert.equal((await (await call(callee, { action: 'status', device: 'other' })).json()).call, null);
+    assert.equal((await call(callee, { action: 'join', peer: caller.id, id, device: 'other' })).status, 409);
+    const joined = await call(callee, { action: 'join', peer: caller.id, id, device: 'picked' });
+    assert.equal(joined.status, 200);
+    const { token } = await joined.json();
+    const claims = JSON.parse(Buffer.from(token.split('.')[1], 'base64url'));
+    assert.equal(claims.sub, callee.id);
+    assert.equal(claims.video.room, id);
+    assert.equal((await call(callee, { action: 'end', peer: caller.id, id, device: 'picked' })).status, 200);
+    const second = await (await call(caller, { action: 'invite', peer: callee.id })).json();
+    const db = new DatabaseSync(fixture.database);
+    try { db.prepare('UPDATE odigo_calls SET expires = ? WHERE id = ?').run(Date.now() - 1, second.call.id); }
+    finally { db.close(); }
+    const history = () => call(callee, { action: 'history', peer: caller.id }).then(r => r.json());
+    assert.deepEqual((await history()).calls.map(row => [row.state, row.seen]), [['missed', 0], ['ended', 0]]);
+    await call(callee, { action: 'read', peer: caller.id, id: second.call.id });
+    assert.equal((await history()).calls[0].seen, 1);
+    assert.equal((await post(fixture.base, 'admin/calls/check', {}, c.token)).status, 403);
+    const adminDb = new DatabaseSync(fixture.database);
+    try { adminDb.prepare("INSERT INTO odigo_admin_roles(account_id,role) VALUES (?, 'admin')").run(c.id); }
+    finally { adminDb.close(); }
+    const headers = { Authorization: 'Bearer ' + c.token, 'Content-Type': 'application/json' };
+    const overview = await (await fetch(fixture.base + '/api/admin/overview', { headers })).json();
+    assert.equal(overview.calls.livekitConfigured, true);
+    assert.equal(overview.calls.missed, 1);
+    const settingsUrl = fixture.base + '/api/admin/settings';
+    const { revision } = await (await fetch(settingsUrl, { headers })).json();
+    assert.equal((await fetch(settingsUrl, { method: 'PUT', headers,
+        body: JSON.stringify({ revision, changes: { videoCalls: false } }) })).status, 200);
+    assert.equal((await call(caller, { action: 'invite', peer: callee.id, mode: 'video' })).status, 403);
+    assert.equal((await call(caller, { action: 'status' }).then(response => response.json())).modes.video, false);
+});
+
+test('Passenger maintenance migrates an existing database and expires calls with no server', async t => {
+    const directory = await mkdtemp(join(tmpdir(), 'odigo-call-maintenance-'));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    const filename = join(directory, 'existing.sqlite');
+    const current = new DatabaseSync(server.database);
+    try { current.prepare('VACUUM INTO ?').run(filename); }
+    finally { current.close(); }
+    const legacy = new DatabaseSync(filename);
+    const snapshot = db => [
+        db.prepare('PRAGMA user_version').get().user_version,
+        ...['accounts', 'sessions', 'messages'].map(table => db.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all()),
+    ];
+    const original = snapshot(legacy);
+    legacy.exec('DROP TABLE odigo_call_push; DROP TABLE odigo_call_reads; DROP TABLE odigo_calls;');
+    legacy.close();
+    const maintenance = () => promisify(execFile)(process.execPath, ['operations/calls-maintenance.mjs'], {
+        cwd: new URL('../../', import.meta.url),
+        env: { ...process.env, RADAR_DB_PATH: filename, RADAR_PUBLIC_ORIGIN: 'https://example.test',
+            ODIGO_CALLS_ENABLED: '1', ODIGO_FIREBASE_CREDENTIALS: '' },
+    });
+    await maintenance();
+    const migrated = new DatabaseSync(filename);
+    try {
+        assert.deepEqual(snapshot(migrated), original);
+        const insert = migrated.prepare(`INSERT INTO odigo_calls (id, "from", "to", mode, state, expires, created)
+            VALUES (?, ?, ?, 'voice', ?, ?, 0)`);
+        insert.run('ring', alice.id, bob.id, 'ringing', 1);
+        insert.run('answered', alice.id, bob.id, 'accepted', 2);
+        await maintenance();
+        assert.deepEqual(migrated.prepare('SELECT state, ended FROM odigo_calls ORDER BY ended').all()
+            .map(row => [row.state, row.ended]), [['missed', 1], ['ended', 2]]);
+        assert.equal(migrated.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
+        assert.deepEqual(migrated.prepare('PRAGMA foreign_key_check').all(), []);
+        assert.deepEqual(snapshot(migrated), original);
+    } finally { migrated.close(); }
+});
+
+test('Android 2.0.4 call payload and legacy enable flag remain supported', async t => {
+    const env = {
+        ODIGO_DEV_CALLS: '1', LIVEKIT_URL: 'wss://livekit.example.test',
+        LIVEKIT_API_KEY: 'test-key', LIVEKIT_API_SECRET: 'fixture-only-not-a-service-secret',
+    };
+    const fixture = await startTestServer({ ...env, ODIGO_CALLS_ENABLED: undefined });
+    t.after(() => fixture.close());
+    const a = await register(fixture.base, 'Legacy Caller');
+    const b = await register(fixture.base, 'Legacy Recipient');
+    const call = (user, peer, action, id) => post(fixture.base, 'mobile/calls', { peer: peer.id, action, id }, user.token);
+    const invite = await call(a, b, 'invite');
+    assert.equal(invite.status, 201);
+    const { call: { id, mode } } = await invite.json();
+    assert.equal(mode, 'voice');
+    assert.equal((await (await call(b, a, 'status')).json()).call.id, id);
+    assert.equal((await call(b, a, 'accept', id)).status, 200);
+    assert.equal((await call(a, b, 'join', id)).status, 200);
+    assert.equal((await call(a, b, 'end', id)).status, 200);
+
+    const disabled = await startTestServer({ ...env, ODIGO_CALLS_ENABLED: '0' });
+    t.after(() => disabled.close());
+    const member = await register(disabled.base, 'Legacy Disabled');
+    assert.equal((await post(disabled.base, 'mobile/calls', { action: 'status' }, member.token)).status, 404);
 });

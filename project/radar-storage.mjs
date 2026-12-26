@@ -1,3 +1,5 @@
+import { openCallPush } from './operations/call-push.mjs';
+import { callDiagnostics, migrateCalls, openCalls } from './operations/livekit-calls.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { createHash, randomBytes, sign, verify } from 'node:crypto';
 import { chmodSync, mkdirSync, readFileSync, statSync } from 'node:fs';
@@ -321,6 +323,7 @@ export function openRadarStore(filename = databasePath(), { requireExisting = fa
         if (version < 11) migrateConversationTakeovers(db);
         if (version < 12) migrateBotPersonalities(db);
         if (version < 13) migrateMessagePush(db);
+        migrateCalls(db);
         if (version !== schemaVersion) db.exec(`PRAGMA user_version = ${schemaVersion}`);
         db.exec('COMMIT; PRAGMA foreign_keys = ON;');
         if (migration) console.info('User migration:', JSON.stringify(migration));
@@ -354,6 +357,9 @@ export function openRadarStore(filename = databasePath(), { requireExisting = fa
     }
     const operations = openOperations(db, transaction, bumpPresence, createAccount);
     const sessionIdle = () => operations.settings().values.sessionIdleMinutes * 60_000;
+    const callPush = openCallPush(db, transaction, sessionIdle);
+    const calls = openCalls(db, transaction, callPush.dispatch, () => operations.settings().values);
+    operations.callDiagnostics = callDiagnostics(db);
     const push = openMessagePush(db, transaction, sessionIdle);
     operations.messagePush = push;
     const listGroups = owner => db.prepare(`SELECT g.id, g.name, m.peer_id
@@ -454,6 +460,8 @@ export function openRadarStore(filename = databasePath(), { requireExisting = fa
             db.prepare('UPDATE profiles SET last_seen = ? WHERE id = ? AND (last_seen IS NULL OR last_seen < ?)')
                 .run(now, id, now - operations.settings().values.presenceWriteSeconds * 1000);
         },
+        calls,
+        callPush,
         canUseCalls(id) {
             return Boolean(db.prepare("SELECT 1 FROM accounts WHERE id = ? AND disabled = 0 AND account_type = 'human'").get(id));
         },

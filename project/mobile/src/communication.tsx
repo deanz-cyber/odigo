@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 're
 import { Capacitor } from '@capacitor/core';
 import { errorText, isNative, type History, type Message, type Person, type Request } from './model';
 import { Avatar, Icon, Modal, PersonRow } from './visuals';
-import { ChatCalls } from './chat-calls';
+import { CallHistoryEntry, ChatCalls, useCallHistory } from './chat-calls';
 
 const modes = [['Message', 'mail'], ['Link', 'link'], ['Chat', 'chat'], ['File', 'file']] as const;
 type Mode = typeof modes[number][0];
@@ -332,6 +332,7 @@ export function Conversation({ peer, owner, latest, api, close, compose, refresh
         requestAnimationFrame(() => input.setSelectionRange(selectionStart + insertion.length, selectionStart + insertion.length));
     }
     const android = Capacitor.getPlatform() === 'android';
+    const { history: calls, read: readCall } = useCallHistory(api, peer.id, android);
     const [showEmoticons, setShowEmoticons] = useState(false);
     const emoticonButtons = (android ? androidEmoticons : emoticons).map(([token, symbol, title]) =>
         <button className="metal-button" key={token} type="button" disabled={sending}
@@ -390,11 +391,16 @@ export function Conversation({ peer, owner, latest, api, close, compose, refresh
                     void slide.finished.then(() => { if (dialog.open && dialog.isConnected) close(); }, () => {});
                 } : undefined}>
                 {before && <button className="metal-button" disabled={loading} onClick={older}>Earlier messages</button>}
-                {ready && messages.length === 0 && <p>No messages yet.</p>}
-                {messages.map(message => <div key={message.id} className={`bubble ${message.from === owner ? 'outgoing' : ''}`}>
-                    {message.text.split('\n').map((line, i) => <div key={i}>{messageLine(line || ' ')}</div>)}
-                    <time dateTime={message.at}>{new Intl.DateTimeFormat('en', { hour: '2-digit', minute: '2-digit' }).format(new Date(message.at))}</time>
-                </div>)}
+                {ready && messages.length === 0 && calls.length === 0 && <p>No messages yet.</p>}
+                {[
+                    ...messages.map(message => ({ key: 'message-' + message.id, at: new Date(message.at).getTime(), message })),
+                    ...calls.map(call => ({ key: 'call-' + call.id, at: call.created, call })),
+                ].sort((a, b) => a.at - b.at).map(entry => 'call' in entry ?
+                    <CallHistoryEntry key={entry.key} call={entry.call} owner={owner} read={readCall} /> :
+                    <div key={entry.key} className={`bubble ${entry.message.from === owner ? 'outgoing' : ''}`}>
+                        {entry.message.text.split('\n').map((line, i) => <div key={i}>{messageLine(line || ' ')}</div>)}
+                        <time dateTime={entry.message.at}>{new Intl.DateTimeFormat('en', { hour: '2-digit', minute: '2-digit' }).format(entry.at)}</time>
+                    </div>)}
             </div>
             {error && <p role="alert">{error}</p>}
             <form className="direct-message" onSubmit={sendDirect}>
@@ -410,7 +416,7 @@ export function Conversation({ peer, owner, latest, api, close, compose, refresh
                         title="Choose image" onClick={() => imageInput.current?.click()}>
                         <Icon name="image" size={20} />
                     </button>}
-                    {android && <ChatCalls key={peer.id} api={api} peer={peer.id} owner={owner} />}
+                    {android && <ChatCalls peer={peer.id} />}
                     {!android && <>{emoticonButtons}{communicationButton}</>}
                 </div>
                 {android && <input ref={imageInput} type="file" accept="image/*" hidden onChange={event => {

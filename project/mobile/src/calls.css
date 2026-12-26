@@ -1,0 +1,79 @@
+.odigo-call {
+    position: fixed; inset: 0; z-index: 10000; box-sizing: border-box;
+    width: auto; height: auto; margin: 0; border: 0; max-width: none; max-height: none; display: flex; flex-direction: column;
+    align-items: center; justify-content: space-between; isolation: isolate;
+    color: #f6faff; background: radial-gradient(ellipse at 50% 37%, #08455a, var(--base, #03182e) 49%, #020d1e 85%);
+    padding: max(22px, env(safe-area-inset-top)) 18px max(24px, env(safe-area-inset-bottom));
+}
+.odigo-call header { text-align: center; position: relative; width: 100%; z-index: 2; }
+.odigo-call header button { position: absolute; left: 0; top: 0; }
+.odigo-call button, .odigo-call-toast {
+    border: 0; color: inherit; font: inherit; cursor: pointer; background: transparent;
+}
+.odigo-call-person { text-align: center; position: relative; pointer-events: none; }
+.odigo-call-person h2 { margin: 28px 0 4px; font-size: clamp(30px, 9vw, 52px); color: inherit; }
+.odigo-call-person p { margin: 0; color: inherit; }
+.odigo-call-radar {
+    display: grid; place-items: center; width: 166px; height: 166px; border: 3px solid var(--accent, #23edee);
+    border-radius: 50%; box-shadow: 0 0 24px #14ded784, 0 0 0 19px #13ccdc26, 0 0 0 43px #13ccdc15;
+}
+.odigo-call-radar > * { border-radius: 50%; }
+.odigo-call-actions {
+    z-index: 2; display: flex; justify-content: center; flex-wrap: wrap; gap: 14px;
+    max-width: 480px; width: 100%; padding: 12px 6px;
+}
+.odigo-call-connected .odigo-call-actions { border-radius: 24px; background: #0b2739bc; backdrop-filter: blur(14px); }
+.odigo-call-actions button { display: grid; justify-items: center; gap: 5px; font-size: 13px; padding: 2px; }
+.odigo-call-actions button span {
+    display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; border: 1px solid #ffffffa0;
+    font-size: 26px;
+}
+.odigo-call-actions button:disabled { opacity: .48; }
+.odigo-call-actions .odigo-call-end span, .odigo-call-actions .odigo-call-accept span {
+    width: 64px; height: 64px; border: 0; background: #e61d2d;
+}
+.odigo-call-actions .odigo-call-accept span { background: #008e48; }
+.odigo-call-actions p { width: 100%; text-align: center; margin: 0; }
+.odigo-call-stage { position: absolute; inset: 0; pointer-events: none; }
+.odigo-call-remote { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.odigo-call-self {
+    position: absolute; right: 15px; top: max(62px, env(safe-area-inset-top));
+    width: clamp(70px, 23vw, 120px); aspect-ratio: 3 / 4; object-fit: cover; transform: scaleX(-1);
+    border: 1px solid #fff; border-radius: 14px; z-index: 1;
+}
+.odigo-call-minimized, .odigo-call-toast {
+    position: fixed; z-index: 10000; inset: auto 12px max(60px, env(safe-area-inset-bottom)) auto;
+    background: #092940; color: #fff; padding: 12px; border-radius: 16px; overflow: hidden;
+}
+.odigo-call-minimized .odigo-call-stage { visibility: hidden; }
+
+.odigo-call-incoming { background: radial-gradient(ellipse at 50% 37%, #08455ad9, #03182eeb 67%, #020d1efa); backdrop-filter: blur(14px); }
+.odigo-call-radar { position: relative; }
+.odigo-call-radar::before, .odigo-call-radar::after { content: ""; position: absolute; border-radius: 50%; pointer-events: none; }
+.odigo-call-incoming .odigo-call-radar::before, .odigo-call-speaking .odigo-call-radar::before {
+    inset: -12px; border: 2px solid var(--accent, #23edee); animation: odigo-call-pulse 2s ease-out infinite;
+}
+.odigo-call-outgoing .odigo-call-radar::before {
+    inset: -55px; z-index: -1; border: 1px solid #32d9fa55;
+    background: conic-gradient(transparent 75%, #00deff70 99%, var(--accent, #32d9fa) 100%);
+    animation: odigo-call-sweep 5s linear infinite;
+}
+.odigo-call-video .odigo-call-person { align-self: flex-start; margin: 0 auto auto 8px; text-shadow: 0 1px 5px #000; }
+.odigo-call-video .odigo-call-radar { display: none; }
+.odigo-call:not(.odigo-call-video) video.odigo-call-remote { visibility: hidden; }
+.odigo-call-controls-hidden .odigo-call-actions, .odigo-call-controls-hidden header button { opacity: 0; pointer-events: none; }
+.odigo-call-self { pointer-events: auto; touch-action: none; }
+.odigo-call-history { align-self: center; text-align: center; padding: 6px; display: grid; gap: 3px; }
+.odigo-call-history time { font-size: .8em; }
+.odigo-call-history button { font: inherit; color: inherit; }
+@keyframes odigo-call-pulse { from { transform: scale(1); opacity: .8; } to { transform: scale(1.5); opacity: 0; } }
+@keyframes odigo-call-sweep { to { transform: rotate(360deg); } }
+@media (max-height: 500px) and (orientation: landscape) {
+    .odigo-call-radar { width: 94px; height: 94px; }
+    .odigo-call-radar > * { transform: scale(.54); }
+    .odigo-call-person h2 { margin-top: 8px; font-size: 24px; }
+    .odigo-call-self { width: 74px; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .odigo-call-radar::before { animation: none !important; }
+}

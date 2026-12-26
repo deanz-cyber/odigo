@@ -6,10 +6,15 @@ import { hashPassword, normalizeEmail } from '../radar-auth.mjs';
 import { notifyAndroidRelease } from './firebase-push.mjs';
 import { openAiProviders } from './ai-providers.mjs';
 import { openBots } from './bots.mjs';
+import { checkLivekit } from './livekit-calls.mjs';
 import { openReleases } from './releases.mjs';
 
 const definitions = {
     ...JSON.parse(readFileSync(new URL('./settings.json', import.meta.url), 'utf8')),
+    calls: { label: 'Communication: enable calls', value: true },
+    voiceCalls: { label: 'Communication: enable voice', value: true },
+    videoCalls: { label: 'Communication: enable video', value: true },
+    callRingSeconds: { label: 'Communication: ring timeout (seconds)', value: 45, min: 10, max: 120 },
     googleSiteVerification: { label: 'SEO: Google Search Console verification code (content only)', value: '', optional: true, maxLength: 128 },
     seoTitle: { label: 'SEO: homepage title', value: 'Odigo Messenger | Discover People and Chat Online', maxLength: 100 },
     seoDescription: { label: 'SEO: homepage description', value: 'Explore the Odigo Messenger radar, find people by interest or language, organize your contacts and send private messages in Odigo Web.', maxLength: 300 },
@@ -388,14 +393,15 @@ export async function serveAdmin({ request, response, url, operations, actor, se
         'POST /api/admin/releases/deprecate', 'DELETE /api/admin/releases',
         'POST /api/admin/releases/packages', 'DELETE /api/admin/releases/packages',
         'GET /api/admin/releases/rollout', 'GET /api/admin/update-keys',
-        'POST /api/admin/update-keys', 'POST /api/admin/update-keys/revoke']);
+        'POST /api/admin/calls/check', 'POST /api/admin/update-keys', 'POST /api/admin/update-keys/revoke']);
     if (adminOnly.has(key) && role !== 'admin') return send(response, 403, { error: 'Administrator access required.' });
     let result;
     switch (key) {
         case 'GET /api/admin/session': return send(response, 200, { id: actor, role });
+        case 'POST /api/admin/calls/check': return send(response, 200, { status: await checkLivekit() });
         case 'GET /api/admin/overview':
             return send(response, 200, { ...operations.overview(), endpoints: endpointPolicies,
-                ...(role === 'admin' ? { messagePush: operations.messagePush.diagnostics() } : {}) });
+                ...(role === 'admin' ? { messagePush: operations.messagePush.diagnostics(), calls: operations.callDiagnostics() } : {}) });
         case 'GET /api/admin/users':
             if (url.searchParams.has('id')) {
                 result = operations.userDetails(url.searchParams.get('id'));

@@ -1,3 +1,4 @@
+import { CallPreferences, CallProvider } from './chat-calls';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import { avatarGalleries, avatarGalleryIndex, defaultAvatarId } from '../../radar-avatars.mjs';
@@ -294,6 +295,11 @@ function App({ account, updateAccount, signOut, restoreSession }: { account: Acc
     };
     const backAction = useRef<() => void>(() => {});
     backAction.current = () => {
+        const call = document.querySelector('dialog.odigo-call[open]');
+        if (call) {
+            call.dispatchEvent(new Event('cancel', { cancelable: true }));
+            return;
+        }
         if (chatDetails) closeDetails();
         else if (presenceMenu) setPresenceMenu(null);
         else if (panel === 'compose') selected ? open('conversation', selected) : open('inbox');
@@ -579,7 +585,7 @@ function App({ account, updateAccount, signOut, restoreSession }: { account: Acc
     const quickScan = (next: Criteria, choices: string[]) => {
         setCriteria(next); setSelectedTopics(choices); void scan(next,choices);
     };
-    return <main className={Capacitor.getPlatform() === 'android' ? 'shell android-shell' : 'shell'}>
+    return <CallProvider api={api} owner={account.id} enabled={Capacitor.getPlatform() === 'android'} brand={<Brand />}><main className={Capacitor.getPlatform() === 'android' ? 'shell android-shell' : 'shell'}>
         {desktop ? <>
             <header className="desk-title"><Brand />
                 <button onClick={() => setPresenceMenu(presence[1])}><Light status={account.status}/>
@@ -791,6 +797,7 @@ function App({ account, updateAccount, signOut, restoreSession }: { account: Acc
                 </label>
                 <a className="classic-link" href={desktop ? "/classic/" : "/"} target={desktop ? "_blank" : undefined} rel="noopener noreferrer">Open Classic (Serbian)</a>
                 <label className="check"><input data-sound-toggle type="checkbox" checked={sound} onChange={toggleSound} /> Sound effects</label>
+                {Capacitor.getPlatform() === 'android' && <CallPreferences owner={account.id} />}
                 {isNative && <>
                     <label className="check"><input type="checkbox" checked={sendWithEnter} onChange={event => {
                         setSendWithEnter(event.target.checked);
@@ -953,7 +960,7 @@ function App({ account, updateAccount, signOut, restoreSession }: { account: Acc
             details={() => setChatDetails(true)} discover={() => { switchView('Discover'); close(); }} compose={() => open('compose', currentPeer)} />}
         {panel === 'compose' && <Communication key={selected?.id ?? 'new'} initial={selected} owner={account.id} sendWithEnter={sendWithEnter}
             people={recipients} api={api} refresh={refresh} close={() => selected ? open('conversation', selected) : open('inbox')} />}
-    </main>;
+    </main></CallProvider>;
 }
 
 function Preview({signIn}: {signIn: () => void}) {
