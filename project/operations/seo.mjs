@@ -12,12 +12,19 @@ export function seoHead(config, origin, pathname='/') {
  const title = page?.[0] ?? config.seoTitle;
  const description = page?.[1] ?? config.seoDescription;
  const url = origin + pathname;
- const image = origin + '/mobile/icon-512.png';
+ const image = origin + '/images/odigo-630.jpg';
+ const square = origin + '/images/odigo-1200.jpg';
+ const alt = 'Odigo Messenger radar and contacts on desktop and Android';
+ const preview = (src,height) => ({'@type':'ImageObject',url:src,contentUrl:src,width:1200,height,caption:alt});
+ const imageTags = (src,height) => [
+    meta('og:image',src,true),meta('og:image:type','image/jpeg',true),
+    meta('og:image:width',1200,true),meta('og:image:height',height,true),meta('og:image:alt',alt,true)
+ ].join('\n');
  const socialTitle = page ? title : config.seoSocialTitle;
  const socialDescription = page ? description : config.seoSocialDescription;
- const schema = {'@context':'https://schema.org','@graph':[{'@type':'WebSite','@id':origin+'/#site',url:origin+'/',name:config.siteName,inLanguage:'en'},{'@type':'WebApplication','@id':origin+'/#messenger',name:'Odigo Messenger',url:origin+'/web/',description:config.seoDescription,image,applicationCategory:'CommunicationApplication',browserRequirements:'Requires JavaScript'}]};
+ const schema = {'@context':'https://schema.org','@graph':[{'@type':'WebSite','@id':origin+'/#site',url:origin+'/',name:config.siteName,inLanguage:'en'},{'@type':'WebApplication','@id':origin+'/#messenger',name:'Odigo Messenger',url:origin+'/web/',description:config.seoDescription,image:[image,square],applicationCategory:'CommunicationApplication',browserRequirements:'Requires JavaScript'}]};
  const current = {'@type':pathname === '/faq/' ? 'FAQPage' : 'WebPage','@id':url+'#page',url,name:title,
-    description,inLanguage:'en',isPartOf:{'@id':origin+'/#site'},about:{'@id':origin+'/#messenger'}};
+    description,primaryImageOfPage:preview(image,630),image:[image,preview(square,1200)],inLanguage:'en',isPartOf:{'@id':origin+'/#site'},about:{'@id':origin+'/#messenger'}};
  if (page) {
     const crumbs = {'@type':'BreadcrumbList','@id':url+'#breadcrumbs',itemListElement:[
         {'@type':'ListItem',position:1,name:config.siteName,item:origin+'/'},
@@ -31,9 +38,9 @@ export function seoHead(config, origin, pathname='/') {
  })));
  schema['@graph'].push(current);
  const meta = (key,value,property=false) => '<meta '+(property?'property':'name')+'="'+key+'" content="'+escape(value)+'">';
- return ['<title>'+escape(title)+'</title>','<link rel="canonical" href="'+escape(url)+'">',meta('description',description),meta('robots',config.seoIndex?'index,follow,max-image-preview:large':'noindex,follow'),meta('og:type','website',true),meta('og:url',url,true),meta('og:site_name',config.siteName,true),meta('og:title',socialTitle,true),meta('og:description',socialDescription,true),meta('og:image',image,true),meta('og:locale','en_US',true),meta('og:image:alt','Odigo Messenger logo',true),
+ return ['<title>'+escape(title)+'</title>','<link rel="canonical" href="'+escape(url)+'">',meta('description',description),meta('robots',config.seoIndex?'index,follow,max-image-preview:large':'noindex,follow'),meta('og:type','website',true),meta('og:url',url,true),meta('og:site_name',config.siteName,true),meta('og:title',socialTitle,true),meta('og:description',socialDescription,true),imageTags(image,630),imageTags(square,1200),meta('og:locale','en_US',true),
     pathname==='/' && /^[A-Za-z0-9_-]{1,128}$/.test(config.googleSiteVerification ?? '') ? meta('google-site-verification',config.googleSiteVerification) : '',
-    meta('twitter:card','summary'),meta('twitter:title',socialTitle),meta('twitter:description',socialDescription),meta('twitter:image',image),config.seoSchema?'<script type="application/ld+json">'+JSON.stringify(schema).replace(/</g,'\\u003c')+'</script>':''].join('\n');
+    meta('twitter:card','summary_large_image'),meta('twitter:title',socialTitle),meta('twitter:description',socialDescription),meta('twitter:image',image),meta('twitter:image:alt',alt),config.seoSchema?'<script type="application/ld+json">'+JSON.stringify(schema).replace(/</g,'\\u003c')+'</script>':''].join('\n');
 }
 export function renderLanding(html, config, origin, pathname='/') {
  return html.replace(/<title>[\s\S]*?<\/title>[\s\S]*?(?=<link rel="icon")/,()=>seoHead(config,origin,pathname)+'\n');

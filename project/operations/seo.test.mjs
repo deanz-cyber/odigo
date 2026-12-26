@@ -65,3 +65,19 @@ test('both sitemaps list only approved public pages, never admin or app routes',
   assert.deepEqual([...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map(m=>m[1]).sort(),expected);
  }
 });
+
+test('public pages share wide and square Odigo previews',()=>{
+ for(const path of ['/', ...Object.keys(pages), '/android/']){
+  const head=seoHead(config,origin,path);
+  const graph=JSON.parse(head.split('application/ld+json">')[1].split('</script>')[0])['@graph'];
+  const page=graph.find(item=>item.url===origin+path && item.primaryImageOfPage);
+  assert.equal(page.primaryImageOfPage.url,origin+'/images/odigo-630.jpg');
+  assert.equal(page.image[1].height,1200);
+  assert.ok(head.includes('twitter:card" content="summary_large_image"'));
+  for(const height of [630,1200]){
+   assert.ok(head.includes('og:image" content="'+origin+'/images/odigo-'+height+'.jpg"'));
+   const jpg=readFileSync(new URL('./odigo-'+height+'.jpg',import.meta.url));
+   assert.equal(jpg.readUInt16BE(0),0xffd8);
+  }
+ }
+});

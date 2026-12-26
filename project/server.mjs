@@ -27,6 +27,8 @@ let database;
 const store = () => database ??= openRadarStore();
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const staticFiles = {
+    '/images/odigo-630.jpg': ['operations/odigo-630.jpg', 'image/jpeg'],
+    '/images/odigo-1200.jpg': ['operations/odigo-1200.jpg', 'image/jpeg'],
     '/mobile/skins.css': ['mobile/dist/skins.css', 'text/css; charset=utf-8'],
     '/mobile/sunset.webp': ['mobile/dist/sunset.webp', 'image/webp'],
     '/android/': ['operations/android-download.html', 'text/html; charset=utf-8'],
