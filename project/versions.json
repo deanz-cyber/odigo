@@ -7,10 +7,10 @@
     "minimumClientVersion": "1.0.0"
   },
   "android": {
-    "version": "2.0.4",
+    "version": "2.0.5",
     "channel": "beta",
-    "build": 8,
-    "buildDate": "2026-12-26T17:07:15.232Z",
+    "build": 9,
+    "buildDate": "2026-12-26T20:24:10.936Z",
     "minimumClientVersion": "1.0.0"
   },
   "web": {
