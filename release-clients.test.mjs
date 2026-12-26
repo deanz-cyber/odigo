@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { plan } from './release-clients.mjs';
+import { plan, releaseOutput } from './release-clients.mjs';
 import { readFileSync } from 'node:fs';
 const original = JSON.parse(readFileSync('project/versions.json'));
 for (const target of ['desktop','android','all']) test(target,()=>{
@@ -35,6 +35,14 @@ test('report every missing credential without revealing values',()=>{
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, copyFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
+test('same-version releases have independent output directories', () => {
+    const base = join('project', 'release', '2.0.4');
+    assert.equal(releaseOutput('project', '2.0.4', 'android', false), join(base, 'android'));
+    assert.equal(releaseOutput('project', '2.0.4', 'desktop', false), join(base, 'windows-signed'));
+    assert.equal(releaseOutput('project', '2.0.4', 'desktop', true), join(base, 'windows-unsigned'));
+    assert.equal(releaseOutput('project', '2.0.4', 'all', false), join(base, 'all'));
+});
+
 test('desktop follows completed Android release once without changing Android files',()=>{
     const dir = mkdtempSync(join(tmpdir(),'odigo-plan-'));
     try {

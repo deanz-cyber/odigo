@@ -49,6 +49,11 @@ export function plan(target, dir, date = new Date()) {
     return {clients,version,files};
 }
 
+export function releaseOutput(project, version, target, unsigned) {
+    const folder = target === 'desktop' ? (unsigned ? 'windows-unsigned' : 'windows-signed') : target;
+    return join(project, 'release', version, folder);
+}
+
 function main([target,mode]) {
     const project = join(root,'project');
     const {clients,version,files} = plan(target,project);
@@ -73,9 +78,7 @@ function main([target,mode]) {
         for (const name of Object.keys(env)) if (/^(WIN_)?CSC_/i.test(name)) delete env[name];
         env.CSC_IDENTITY_AUTO_DISCOVERY = 'false';
     }
-    const base = join(project,'release',version);
-    const out = unsigned ? join(base,'windows-unsigned') :
-        (target === 'desktop' && existsSync(join(base,'android.json')) ? join(base,'windows-signed') : base);
+    const out = releaseOutput(project, version, target, unsigned);
     if (existsSync(out)) throw Error('Already exists: '+out);
     const temp = mkdtempSync(join(tmpdir(),'odg-'));
     const stage = join(temp,'project'), mobile = join(stage,'mobile');
