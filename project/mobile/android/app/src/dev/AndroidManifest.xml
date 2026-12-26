@@ -1,0 +1,8 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <application
+        android:icon="@drawable/ic_odigo_dev"
+        android:roundIcon="@drawable/ic_odigo_dev"
+        android:networkSecurityConfig="@xml/odigo_dev_network"
+        tools:replace="android:icon,android:roundIcon" />
+</manifest>

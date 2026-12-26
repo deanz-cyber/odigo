@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { Capacitor } from '@capacitor/core';
 import { errorText, isNative, type History, type Message, type Person, type Request } from './model';
 import { Avatar, Icon, Modal, PersonRow } from './visuals';
+import { ChatCalls } from './chat-calls';
 
 const modes = [['Message', 'mail'], ['Link', 'link'], ['Chat', 'chat'], ['File', 'file']] as const;
 type Mode = typeof modes[number][0];
@@ -159,6 +161,15 @@ const emoticons = [
     [':)', '🙂', 'Smile'], [';)', '😉', 'Wink'], ['<3', '❤️', 'Heart'],
 ] as const;
 
+const androidEmoticons = [
+    ...emoticons,
+    ['😂', '😂', 'Laugh'], ['😍', '😍', 'Heart eyes'], ['😘', '😘', 'Kiss'],
+    ['😎', '😎', 'Cool'], ['🤔', '🤔', 'Thinking'], ['😮', '😮', 'Surprised'],
+    ['😢', '😢', 'Sad'], ['😡', '😡', 'Angry'], ['🙈', '🙈', 'See-no-evil monkey'],
+    ['👍', '👍', 'Thumbs up'], ['👋', '👋', 'Wave'], ['🙏', '🙏', 'Folded hands'],
+    ['🎉', '🎉', 'Party'], ['🔥', '🔥', 'Fire'], ['✨', '✨', 'Sparkles'],
+] as const;
+
 function messageLine(line: string) {
     const link = webLink(line);
     if (link) return <a href={link} target="_blank" rel="noopener noreferrer">{line}</a>;
@@ -192,10 +203,24 @@ export function Conversation({ peer, owner, latest, api, close, compose, refresh
     const submitting = useRef(false);
     useEffect(() => { storeDraft(draftKey, draft ? {draft, attempt: sendAttempt.current} : null); }, [draftKey, draft]);
     const field = useRef<HTMLTextAreaElement>(null);
+    const imageInput = useRef<HTMLInputElement>(null);
+    const [selectedImage, setSelectedImage] = useState<File | null>(null);
+    const [imagePreview, setImagePreview] = useState('');
     const list = useRef<HTMLDivElement>(null);
+    const swipeStart = useRef<{ id: number; x: number; y: number } | null>(null);
     const enterSends = sendWithEnter && (isNative || !window.matchMedia('(pointer: coarse)').matches);
     const newest = messages.at(-1)?.id;
     const readThrough = useRef(0);
+
+    useEffect(() => {
+        if (!selectedImage) {
+            setImagePreview('');
+            return;
+        }
+        const url = URL.createObjectURL(selectedImage);
+        setImagePreview(url);
+        return () => URL.revokeObjectURL(url);
+    }, [selectedImage]);
 
     useEffect(() => {
         const controller = new AbortController();
@@ -306,10 +331,64 @@ export function Conversation({ peer, owner, latest, api, close, compose, refresh
         input.focus();
         requestAnimationFrame(() => input.setSelectionRange(selectionStart + insertion.length, selectionStart + insertion.length));
     }
+    const android = Capacitor.getPlatform() === 'android';
+    const [showEmoticons, setShowEmoticons] = useState(false);
+    const emoticonButtons = (android ? androidEmoticons : emoticons).map(([token, symbol, title]) =>
+        <button className="metal-button" key={token} type="button" disabled={sending}
+            aria-label={title} onClick={() => {
+                insertToken(token);
+                if (android) setShowEmoticons(false);
+            }}>
+            <span aria-hidden="true">{symbol}</span>
+        </button>);
+    const communicationButton = <button className="metal-button" type="button" disabled={sending}
+        aria-label="Communication Center" title="Communication Center" onClick={compose}>
+        <Icon name="mail" size={android ? 20 : 16} />{!android && ' Communication Center'}
+    </button>;
+    const messageField = <textarea aria-label="Type a message" placeholder="Type a message" ref={field} maxLength={1000}
+        rows={android ? 1 : 2} enterKeyHint={enterSends ? 'send' : 'enter'} autoCapitalize="sentences" spellCheck
+        value={draft} onChange={event => setDraft(event.target.value)} readOnly={sending}
+        onKeyDown={event => {
+            if (enterSends && event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) {
+                event.preventDefault();
+                event.currentTarget.form?.requestSubmit();
+            }
+        }} />;
+    const sendButton = <button className="metal-button" type="submit" aria-label="Send message" disabled={sending || !draft.trim()}
+        onMouseDown={event => { if (document.activeElement === field.current) event.preventDefault(); }}>
+        <Icon name="send" />
+    </button>;
     return <Modal title={peer.name} className="conversation" close={close}
         titleIcon={<span className="chat-title-avatar"><Avatar person={peer} size={30} /></span>}>
         <div className="dialog-body">
-            <div className="message-history" ref={list}>
+            <div className="message-history" ref={list}
+                onPointerDown={android ? event => {
+                    swipeStart.current = null;
+                    if (event.pointerType !== 'touch' || !event.isPrimary ||
+                        (event.target instanceof Element && event.target.closest('a, button'))) return;
+                    swipeStart.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
+                } : undefined}
+                onPointerCancel={android ? () => { swipeStart.current = null; } : undefined}
+                onPointerUp={android ? event => {
+                    const start = swipeStart.current;
+                    swipeStart.current = null;
+                    if (!start || start.id !== event.pointerId) return;
+                    const left = start.x - event.clientX;
+                    const vertical = Math.abs(event.clientY - start.y);
+                    if (left < 80 || left <= 2 * vertical || window.getSelection()?.toString()) return;
+                    const dialog = event.currentTarget.closest('dialog');
+                    if (!dialog || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+                        close();
+                        return;
+                    }
+                    if (dialog.getAnimations().some(animation => animation.id === 'chat-swipe-close')) return;
+                    const slide = dialog.animate(
+                        [{ transform: 'translateX(0)' }, { transform: 'translateX(-100vw)' }],
+                        { duration: 220, easing: 'ease-in', fill: 'forwards' },
+                    );
+                    slide.id = 'chat-swipe-close';
+                    void slide.finished.then(() => { if (dialog.open && dialog.isConnected) close(); }, () => {});
+                } : undefined}>
                 {before && <button className="metal-button" disabled={loading} onClick={older}>Earlier messages</button>}
                 {ready && messages.length === 0 && <p>No messages yet.</p>}
                 {messages.map(message => <div key={message.id} className={`bubble ${message.from === owner ? 'outgoing' : ''}`}>
@@ -320,31 +399,44 @@ export function Conversation({ peer, owner, latest, api, close, compose, refresh
             {error && <p role="alert">{error}</p>}
             <form className="direct-message" onSubmit={sendDirect}>
                 <div className="direct-actions">
-                    <button type="button" className="metal-button" onClick={discover}>‹ Discover</button>
-                    <button type="button" className="metal-button" onClick={details}>Details</button>
-                    {emoticons.map(([token, symbol, title]) =>
-                        <button className="metal-button" key={token} type="button" disabled={sending}
-                            aria-label={title} onClick={() => insertToken(token)}>
-                            <span aria-hidden="true">{symbol}</span>
-                        </button>)}
-                    <button className="metal-button" type="button" disabled={sending} aria-label="Communication Center" title="Communication Center" onClick={compose}>
-                        <Icon name="mail" size={16} /> Communication Center
+                    <button type="button" className="metal-button" onClick={discover} aria-label="Discover" title="Discover">
+                        {android ? <Icon name="discover" size={20} /> : '‹ Discover'}
                     </button>
+                    <button type="button" className="metal-button" onClick={details} aria-label="Details" title="Details">
+                        {android ? <Icon name="profile" size={20} /> : 'Details'}
+                    </button>
+                    {android && communicationButton}
+                    {android && <button className="metal-button" type="button" aria-label="Choose image"
+                        title="Choose image" onClick={() => imageInput.current?.click()}>
+                        <Icon name="image" size={20} />
+                    </button>}
+                    {android && <ChatCalls key={peer.id} api={api} peer={peer.id} owner={owner} />}
+                    {!android && <>{emoticonButtons}{communicationButton}</>}
                 </div>
+                {android && <input ref={imageInput} type="file" accept="image/*" hidden onChange={event => {
+                    const image = event.currentTarget.files?.[0];
+                    if (image?.type.startsWith('image/')) setSelectedImage(image);
+                    event.currentTarget.value = '';
+                }} />}
+                {android && selectedImage && <div className="chat-image-preview">
+                    {imagePreview && <img src={imagePreview} alt={selectedImage.name} />}
+                    <button className="icon-button" type="button" aria-label="Remove image"
+                        onClick={() => setSelectedImage(null)}><Icon name="close" size={18} /></button>
+                    <span>Image preview only. Upload is not available.</span>
+                </div>}
+                {android && showEmoticons && <div className="composer-picker" role="group" aria-label="Emoticons">
+                    {emoticonButtons}
+                </div>}
                 <div className="direct-input">
-                    <textarea aria-label="Type a message" placeholder="Type a message" ref={field} maxLength={1000}
-                        rows={2} enterKeyHint={enterSends ? 'send' : 'enter'} autoCapitalize="sentences" spellCheck
-                        value={draft} onChange={event => setDraft(event.target.value)} readOnly={sending}
-                        onKeyDown={event => {
-                            if (enterSends && event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) {
-                                event.preventDefault();
-                                event.currentTarget.form?.requestSubmit();
-                            }
-                        }} />
-                    <button className="metal-button" type="submit" aria-label="Send message" disabled={sending || !draft.trim()}
-                        onMouseDown={event => { if (document.activeElement === field.current) event.preventDefault(); }}>
-                        <Icon name="send" />
-                    </button>
+                    {android ? <div className="android-composer">
+                        <button className="metal-button composer-emoticons" type="button" aria-label="Emoticons"
+                            aria-expanded={showEmoticons} disabled={sending}
+                            onClick={() => setShowEmoticons(open => !open)}>
+                            <Icon name="smile" size={22} />
+                        </button>
+                        {messageField}
+                        {sendButton}
+                    </div> : <>{messageField}{sendButton}</>}
                 </div>
                 {sendError && <p role="alert">{sendError}</p>}
             </form>

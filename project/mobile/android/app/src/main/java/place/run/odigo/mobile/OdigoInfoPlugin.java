@@ -34,6 +34,10 @@ public class OdigoInfoPlugin extends Plugin {
     }
 
     @PluginMethod public void pushDevice(PluginCall call) {
+        if (com.google.firebase.FirebaseApp.getApps(getContext()).isEmpty()) {
+            call.unavailable("Push registration unavailable");
+            return;
+        }
         var prefs = OdigoMessagingService.pushSettings(getContext());
         String stored = prefs.getString("device", null);
         String device = stored == null ? UUID.randomUUID().toString() : stored;

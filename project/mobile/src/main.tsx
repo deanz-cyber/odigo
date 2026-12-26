@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { registerPlugin, type PluginListenerHandle } from '@capacitor/core';
-import { createRoot } from 'react-dom/client';
+import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import { avatarGalleries, avatarGalleryIndex, defaultAvatarId } from '../../radar-avatars.mjs';
-import { startOdigoSound, useOdigoSounds } from './sounds';
+import { useOdigoSounds } from './sounds';
 import { connectRadarRealtime } from '../../radar-realtime.mjs';
 import { Communication, Conversation } from './communication';
 import { ApiError, backendUrl, errorText, filterLabels, filterOptions, intentions, isNative, label, moods, rememberedSession, request,
@@ -11,6 +10,7 @@ import { ApiError, backendUrl, errorText, filterLabels, filterOptions, intention
 import { Avatar, Icon, Modal, PersonRow, RadarFace, radarPageSize, Select, Sprite, StatusDot } from './visuals';
 import './style.css';
 import { desktop, Activity, Light } from './desktop';
+import { embedded } from './environment';
 
 declare global {
     interface Window {
@@ -58,7 +58,6 @@ const themes: Option[] = [
 ];
 const nativeDesktop = desktop;
 const web = location.pathname === '/web/';
-const embedded = web && window.parent !== window && new URLSearchParams(location.search).get('embed') === '1';
 const widePanel = matchMedia('(min-width: 704px) and (min-height: 548px)');
 const themeKey = web ? (desktop ? 'odigo-desktop-theme' : 'odigo-web-theme') : 'odigo-mobile-theme';
 const defaultTheme = web ? (desktop ? 'ocean' : 'liquid') : 'steel';
@@ -87,6 +86,11 @@ function discoveryPreferences(owner: string): { criteria: Criteria; topics: stri
         return { criteria, topics: topics.filter(topic => Array.isArray(saved?.topics) && saved.topics.includes(topic)) };
     } catch { return { criteria: {}, topics: [] }; }
 }
+
+const lanaPortraits = import.meta.glob<string>('./lana.{jpg,jpeg,png,webp}', {
+    eager: true, query: '?url', import: 'default',
+});
+const lanaPortrait = Object.values(lanaPortraits)[0];
 
 function Brand() {
     return <img className="brand" src={import.meta.env.BASE_URL + 'wordmark.png'} alt="Odigo" />;
@@ -575,7 +579,7 @@ function App({ account, updateAccount, signOut, restoreSession }: { account: Acc
     const quickScan = (next: Criteria, choices: string[]) => {
         setCriteria(next); setSelectedTopics(choices); void scan(next,choices);
     };
-    return <main className="shell">
+    return <main className={Capacitor.getPlatform() === 'android' ? 'shell android-shell' : 'shell'}>
         {desktop ? <>
             <header className="desk-title"><Brand />
                 <button onClick={() => setPresenceMenu(presence[1])}><Light status={account.status}/>
@@ -702,7 +706,7 @@ function App({ account, updateAccount, signOut, restoreSession }: { account: Acc
                 </button>}
                 {!busy && !results && filtered && <p className="result-note">Press GO to apply saved filters.</p>}
                 {!busy && (results || (online && !filtered)) && available.length === 0 &&
-                    <p className="result-note" role="status">No matching people.</p>}
+                    <p className="result-note no-matches" role="status">No matching people.</p>}
                 {!desktop && maxPages > 1 && <p className="result-note" role="status">Page {activePage + 1} of {maxPages}</p>}
             </>}
             {view === 'Channels' && <>
@@ -775,7 +779,7 @@ function App({ account, updateAccount, signOut, restoreSession }: { account: Acc
                     <button className="metal-button" onClick={applyFilters}>GO</button></div>
             </div>
         </Modal>}
-        {panel === 'profile' && <Modal title="Preferences" close={close}>
+        {panel === 'profile' && <Modal title="Preferences" className="preferences" close={close}>
             <div className="dialog-body">
                 <div className="person-row"><Avatar person={account} /><strong>{account.name}</strong></div>
                 <div className="dialog-actions">
@@ -888,17 +892,28 @@ function App({ account, updateAccount, signOut, restoreSession }: { account: Acc
                 {error && <p role="alert">{error}</p>}
             </div>
         </Modal>}
-        {(panel === 'details' || chatDetails) && currentPeer && <Modal title="Details Card" close={closeDetails}>
+        {(panel === 'details' || chatDetails) && currentPeer && <Modal title="Details Card" className="details-card" close={closeDetails}>
             <div className="dialog-body">
-                <div className="details-head"><div><h2>{currentPeer.name}</h2>
-                    <span>{label(currentPeer.status)}</span></div><Avatar person={currentPeer} size={58} /></div>
+                <div className="details-head">
+                    <div className="details-identity"><h2>{currentPeer.name}</h2>
+                        <span className="details-presence" data-available={currentPeer.status === 'Dostupan'}>{label(currentPeer.status)}</span>
+                    </div>
+                    <div className="details-portrait">
+                        {Capacitor.getPlatform() === 'android' && lanaPortrait &&
+                            currentPeer.account_type === 'bot' && currentPeer.name.trim().toLowerCase() === 'lana'
+                            ? <img src={lanaPortrait} alt="" />
+                            : <Avatar person={currentPeer} size={58} />}
+                    </div>
+                </div>
                 <dl className="details-data">{([['Status', currentPeer.status], ['Gender', currentPeer.gender],
                     ['Mood', currentPeer.mood], ['Topic', currentPeer.topic]] as const)
                     .filter(([, value]) => value).map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{label(value)}</dd></div>)}</dl>
                 <div className="dialog-actions">
                     <button className="metal-button" disabled={busy} onClick={() => void changeContact(currentPeer)}>
+                        <span className="details-action-icon"><Icon name="add" size={24} /></span>
                         {selectedSaved ? 'Remove contact' : 'Add contact'}</button>
                     <button className="metal-button" onClick={() => chatDetails ? closeDetails() : open('conversation', currentPeer)}>
+                        <span className="details-action-icon"><Icon name="chat" size={24} /></span>
                         {chatDetails ? 'Back to Chat' : 'Talk…'}</button>
                 </div>
                 {error && <p role="alert">{error}</p>}
@@ -979,7 +994,7 @@ function Preview({signIn}: {signIn: () => void}) {
     </main>;
 }
 
-function Root() {
+export function Root() {
     const [preview, setPreview] = useState(embedded);
     const [account, setAccount] = useState<Account | null>(null);
     const [restoring, setRestoring] = useState(true);
@@ -1028,5 +1043,3 @@ function Root() {
         : preview ? <Preview signIn={() => setPreview(false)}/>
         : <>{embedded && <button className="demo-back" onClick={() => setPreview(true)}>← Radar preview</button>}<Login enter={enter} /></>;
 }
-if (!embedded) startOdigoSound();
-createRoot(document.getElementById('root')!).render(<Root />);

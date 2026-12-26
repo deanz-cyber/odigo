@@ -1,0 +1,7 @@
+{
+    "appId": "place.run.odigo.mobile.dev",
+    "appName": "Odigo DEV",
+    "webDir": "dist",
+    "server": { "url": "http://localhost:5173/", "cleartext": true },
+    "android": { "webContentsDebuggingEnabled": true, "adjustMarginsForEdgeToEdge": "auto" }
+}

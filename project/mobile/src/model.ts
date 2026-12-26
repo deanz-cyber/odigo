@@ -14,7 +14,7 @@ export function assetUrl(path: string) {
 
 export type Person = {
     id: string; name: string; avatar_id: number | null; status: string;
-    site?: string; topic?: string; mood?: string; gender?: string;
+    site?: string; topic?: string; mood?: string; gender?: string; account_type?: 'human' | 'bot';
 };
 export type ContactGroup = { id: string; name: string; members: string[] };
 export type Account = Person & { token: string; visibility: number; intention: string };

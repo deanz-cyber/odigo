@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -18,7 +19,39 @@ const androidMedia = {
         [`sound/${name}.wav`, `audio/${name}.wav`])),
 };
 
-export default defineConfig({
+function androidDevConfig() {
+    const api = new URL(process.env.ODIGO_ANDROID_LOCAL_API || origin.origin);
+    if (api.origin !== origin.origin && (api.protocol !== 'http:' || api.hostname !== '127.0.0.1' ||
+        api.href !== api.origin + '/')) throw new Error('Local API must be an HTTP loopback origin.');
+    const proxy = {
+        target: api.origin,
+        changeOrigin: true,
+        configure(server) {
+            server.on('proxyReq', (outgoing, incoming) => {
+                if (incoming.headers.origin) outgoing.setHeader('Origin', api.origin);
+            });
+        },
+    };
+    return {
+        base: '/',
+        plugins: [react()],
+        define: {
+            'import.meta.env.VITE_API_ORIGIN': JSON.stringify(''),
+        },
+        server: {
+            host: '127.0.0.1',
+            port: 5173,
+            strictPort: true,
+            cors: false,
+            hmr: { host: 'localhost', clientPort: 5173 },
+            watch: { ignored: ['**/android/**', '**/dist-android/**'] },
+            proxy: Object.fromEntries(['/api/', '/avatars/', '/sound/', '/emoticons/', '/odigo-classic/',
+                '/radar-skin/', '/android/', '/downloads/'].map(path => [path, proxy])),
+        },
+    };
+}
+
+export default defineConfig(({ command, mode }) => command === 'serve' && mode === 'android-dev' ? androidDevConfig() : ({
     base: embeddedWebAssets ? '/' : '/mobile/',
     plugins: embeddedWebAssets ? [{
         name: 'odigo-android-media',
@@ -40,4 +73,4 @@ export default defineConfig({
             },
         },
     },
-});
+}));

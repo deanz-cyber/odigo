@@ -59,4 +59,6 @@ local.properties
 *.cer
 *.crt
 .odigo-secrets/
+/.odigo-android-dev/
+/project/mobile/android/app/src/dev/google-services.json
 *.log

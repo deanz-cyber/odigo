@@ -35,6 +35,11 @@ android {
         }
     }
     buildTypes {
+        dev {
+            initWith debug
+            applicationIdSuffix ".dev"
+            matchingFallbacks = ['debug']
+        }
         release {
             debuggable false
             if (hasReleaseSigning) signingConfig signingConfigs.release
@@ -65,4 +70,23 @@ dependencies {
 }
 
 apply from: 'capacitor.build.gradle'
+
+androidComponents.beforeVariants(androidComponents.selector().withBuildType('dev')) {
+    // API 23 cannot enforce a per-domain network security policy.
+    it.minSdk = 24
+}
+
+// Configure after the Google Services plugin has registered its variant tasks.
+gradle.projectsEvaluated {
+    tasks.named('processDevGoogleServices', com.google.gms.googleservices.GoogleServicesTask) {
+        googleServicesJsonFiles.set([file('src/dev/google-services.json')])
+        missingGoogleServicesStrategy.set(com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy.IGNORE)
+        doFirst {
+            // Do not retain Firebase resources after removing the optional DEV config.
+            if (!googleServicesJsonFiles.get().any { it.isFile() }) {
+                project.delete(outputDirectory.get().asFile, gmpAppId.get().asFile)
+            }
+        }
+    }
+}
 

@@ -18,6 +18,7 @@ import { openRadarStore } from './radar-storage.mjs';
 import { startAiWorker } from './operations/ai-queue-worker.mjs';
 import { startMessagePush } from './operations/message-push.mjs';
 import { serveAdmin } from './operations/admin.mjs';
+import { callAction } from './operations/livekit-calls.mjs';
 import { pages, renderLanding, renderPage, sitemap, robots } from './operations/seo.mjs';
 
 const loopback = '127.0.0.1';
@@ -507,6 +508,16 @@ async function handleRequest(request, response, publicOrigin) {
                 (!requestedTopics.length || requestedTopics.includes(person.topic)) &&
                 criteria.every(([key]) => person[key] === data[key]));
             return send(response, 200, matches.map(publicProfile));
+        }
+        if (request.method === 'POST' && url.pathname === '/api/mobile/calls') {
+            if (process.env.ODIGO_DEV_CALLS !== '1') return send(response, 404, { error: 'Not found.' });
+            const data = await jsonBody(request);
+            if (impersonated || !validPeer(data.peer, session.id) ||
+                !store().canUseCalls(session.id) || !store().canUseCalls(data.peer)) {
+                return send(response, 403, { error: 'Calls are unavailable for this contact.' });
+            }
+            const result = await callAction(session.id, data);
+            return send(response, result.status, result.body);
         }
         if (request.method === 'POST' && url.pathname === '/api/messages') {
             const data = await jsonBody(request);

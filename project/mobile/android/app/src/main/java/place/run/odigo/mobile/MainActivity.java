@@ -49,7 +49,12 @@ public class MainActivity extends BridgeActivity {
                 }
             }
         });
-        updater = new AndroidUpdater(this);
+        if (!getPackageName().endsWith(".dev")) updater = new AndroidUpdater(this);
+        if (!com.google.firebase.FirebaseApp.getApps(this).isEmpty()) configurePush();
+        configureSystemBars();
+    }
+
+    private void configurePush() {
         OdigoMessagingService.createChannel(this);
         com.google.firebase.messaging.FirebaseMessaging.getInstance().subscribeToTopic("odigo_android_beta")
             .addOnFailureListener(e -> android.util.Log.w("OdigoPush", "Subscription failed", e));
@@ -59,7 +64,6 @@ public class MainActivity extends BridgeActivity {
             getPreferences(MODE_PRIVATE).edit().putBoolean("notification_permission_asked", true).apply();
             requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 701);
         }
-        hideSystemBars();
     }
 
     @Override public void onNewIntent(Intent intent) {
@@ -72,17 +76,18 @@ public class MainActivity extends BridgeActivity {
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) {
-            hideSystemBars();
+            configureSystemBars();
         }
     }
 
     void checkForUpdates() { if (updater != null) updater.manualCheck(); }
 
-    private void hideSystemBars() {
+    private void configureSystemBars() {
         WindowInsetsControllerCompat controller =
                 new WindowInsetsControllerCompat(getWindow(), getWindow().getDecorView());
         controller.setSystemBarsBehavior(
                 WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-        controller.hide(WindowInsetsCompat.Type.systemBars());
+        controller.hide(WindowInsetsCompat.Type.statusBars());
+        controller.show(WindowInsetsCompat.Type.navigationBars());
     }
 }

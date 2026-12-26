@@ -454,6 +454,9 @@ export function openRadarStore(filename = databasePath(), { requireExisting = fa
             db.prepare('UPDATE profiles SET last_seen = ? WHERE id = ? AND (last_seen IS NULL OR last_seen < ?)')
                 .run(now, id, now - operations.settings().values.presenceWriteSeconds * 1000);
         },
+        canUseCalls(id) {
+            return Boolean(db.prepare("SELECT 1 FROM accounts WHERE id = ? AND disabled = 0 AND account_type = 'human'").get(id));
+        },
         activePeople() {
             return db.prepare(`SELECT ${profileFields.map(key => 'p.' + key).join(', ')}, a.account_type,
                 CASE WHEN a.account_type = 'bot' THEN b.custom_attributes END AS bot_attributes

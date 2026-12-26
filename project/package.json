@@ -87,7 +87,8 @@
     }
   },
   "dependencies": {
-    "electron-updater": "6.3.9"
+    "electron-updater": "6.3.9",
+    "livekit-server-sdk": "2.21.0"
   },
   "devDependencies": {
     "electron": "45.7.0",
