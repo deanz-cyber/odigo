@@ -37,21 +37,23 @@ try {
         assert.equal(await page.locator('.beam').count(), 0);
         if (path.startsWith('/web/')) {
             const beam = page.locator('.radar-face > .beam');
+            const start = new Date();
+            await page.clock.install({ time: start });
+            await page.clock.pauseAt(new Date(start.getTime() + 1000));
             for (const reducedMotion of ['no-preference', 'reduce']) {
                 await page.emulateMedia({ reducedMotion });
                 await button('GO').click();
                 await page.locator('.radar-face.scanning').waitFor();
-                const angles = await beam.evaluate(async el => {
-                    const samples = [];
-                    for (let i = 0; i < 10; i++) {
-                        await new Promise(resolve => setTimeout(resolve, 95));
+                const angles = [];
+                for (let i = 0; i < 10; i++) {
+                    await page.clock.runFor(95);
+                    angles.push(await beam.evaluate(el => {
                         const style = getComputedStyle(el);
                         if (Number(style.opacity) < 0.1) throw Error('Invisible radar beam');
                         const m = new DOMMatrix(style.transform);
-                        samples.push(Math.atan2(m.b, m.a) * 180 / Math.PI);
-                    }
-                    return samples;
-                });
+                        return Math.atan2(m.b, m.a) * 180 / Math.PI;
+                    }));
+                }
                 let travel = 0;
                 for (let i = 1; i < angles.length; i++) {
                     const step = (angles[i] - angles[i - 1] + 360) % 360;
@@ -59,6 +61,7 @@ try {
                     travel += step;
                 }
                 assert.ok(travel > 180, 'Expected more than half a turn');
+                await page.clock.runFor(400);
                 await page.locator('.radar-face:not(.scanning)').waitFor();
                 assert.equal(await beam.count(), 0);
                 assert.ok(await page.locator('.radar-person[aria-label="Mira"]').isVisible());

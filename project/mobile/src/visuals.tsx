@@ -95,6 +95,8 @@ export function RadarFace({ people, scanning, select, compact }: { compact?: boo
     useLayoutEffect(() => {
         const element = beam.current;
         if (!element || location.pathname !== '/web/') return;
+        // The web sweep owns the transform; do not let a CSS animation override it.
+        element.style.animation = 'none';
         const reduced = matchMedia('(prefers-reduced-motion: reduce)');
         let frame = 0;
         const start = performance.now();

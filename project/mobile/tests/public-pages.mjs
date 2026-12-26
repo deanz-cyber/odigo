@@ -1,5 +1,6 @@
 import {chromium} from 'playwright';
 import assert from 'node:assert/strict';
+import {readdir, readFile} from 'node:fs/promises';
 import {startTestServer} from './server.mjs';
 const server = await startTestServer();
 const browser = await chromium.launch({executablePath:process.env.ODIGO_CHROMIUM,args:['--no-sandbox']});
@@ -8,6 +9,17 @@ try {
     page.setDefaultTimeout(4000);
     const errors = [];
     page.on('pageerror', e=>errors.push(e.message));
+    const dist = new URL('../dist/', import.meta.url);
+    const types = {html:/text\/html/, js:/javascript/, css:/text\/css/, png:/image\/png/, webp:/image\/webp/};
+    for (const file of await readdir(dist, {recursive:true})) {
+        const extension = file.split('.').pop();
+        if (!types[extension]) continue;
+        const url = file === 'index.html' ? '/mobile/' : '/mobile/'+file.replaceAll('\\','/');
+        const response = await page.request.get(server.base+url);
+        assert.equal(response.status(),200,url);
+        assert.match(response.headers()['content-type'],types[extension],url);
+        assert.deepEqual(await response.body(),await readFile(new URL(file.replaceAll('\\','/'),dist)),url);
+    }
     for (const path of ['/features/','/faq/','/download/','/android/','/']) {
         assert.equal((await page.goto(server.base+path)).status(),200);
         for (const width of [320,390,768,1024,1440]) {
@@ -22,6 +34,9 @@ try {
         }
         if (path==='/faq/') {
             const input=page.getByRole('searchbox');
+            const questions = page.locator('.answers summary');
+            const completeFaq = await questions.allTextContents();
+            assert.equal(completeFaq.length, 12);
             await input.fill('radar empty');
             assert.equal(await page.locator('details:visible').count(),1);
             await page.locator('summary:visible').click();
@@ -29,7 +44,7 @@ try {
             await input.fill('xyz321');
             assert.equal(await page.locator('details:visible').count(),0);
             await input.fill('');
-            assert.equal(await page.locator('details:visible').count(),13);
+            assert.deepEqual(await page.locator('.answers details:visible summary').allTextContents(), completeFaq);
         }
     }
     assert.equal(await page.locator('iframe').count(),0);
@@ -69,19 +84,12 @@ try {
         assert.ok(box.width>200 && Math.abs(box.height-box.width)<2,'Round demo radar '+width);
     }
     await page.locator('[data-topic=Muzika]').click();
-    await frame.locator('.radar-face.scanning .beam').waitFor();
-    await frame.locator('.beam').waitFor({state:'detached'});
-    assert.equal(await frame.getByLabel('Demo topic').inputValue(),'Muzika');
-    await frame.locator('.radar-person').first().waitFor();
-    assert.equal(await frame.locator('.radar-person').count(),2);
-    await frame.locator('.go').click();
-    await frame.locator('.radar-face.scanning .beam').waitFor();
-    await frame.locator('.beam').waitFor({state:'detached'});
-    await frame.locator('.radar-person').first().waitFor();
+    await frame.getByLabel('Radar topic').locator('option:checked[value=Muzika]').waitFor({state:'attached'});
+    assert.equal(await frame.locator('.radar-person, .beam').count(), 0);
     await page.locator('#expand-app').click();
     await page.getByRole('button',{name:'Exit full screen'}).click();
     await page.getByRole('button',{name:'Full screen',exact:true}).waitFor();
-    await page.locator('.pitch .launch').click();
+    await frame.locator('.go').click();
     await frame.getByText('Create an account',{exact:true}).click();
     await frame.getByLabel('Display name').fill('Odigo Test');
     await frame.getByLabel('Email').fill('landing@example.test');
