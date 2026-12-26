@@ -27,6 +27,15 @@ public class OdigoInfoPlugin extends Plugin {
         active = new WeakReference<>(this);
     }
 
+    @PluginMethod public void chatViewport(PluginCall call) {
+        getActivity().runOnUiThread(() -> call.resolve(((MainActivity) getActivity()).chatViewport()));
+    }
+
+    static void chatViewportChanged(JSObject viewport) {
+        OdigoInfoPlugin plugin = active.get();
+        if (plugin != null) plugin.notifyListeners("chatViewportChanged", viewport);
+    }
+
     static void tokenChanged() {
         OdigoInfoPlugin plugin = active.get();
         if (plugin != null) plugin.getActivity().runOnUiThread(() ->

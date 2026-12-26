@@ -6,7 +6,7 @@
   "scripts": {
     "build": "tsc --noEmit && vite build",
     "test": "node --test tests/api.test.mjs",
-    "test:ui": "cd ../.. && node --test release-clients.test.mjs && cd project/mobile && node tests/release-panel.mjs && node tests/browser.mjs && node tests/graph.mjs",
+    "test:ui": "cd ../.. && node --test release-clients.test.mjs && cd project/mobile && node tests/release-panel.mjs && node tests/browser.mjs && node tests/graph.mjs && node tests/android-chat-keyboard.mjs",
     "android:sync": "cap sync android"
   },
   "dependencies": {

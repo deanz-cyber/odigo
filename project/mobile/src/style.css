@@ -502,6 +502,33 @@ dialog.conversation[open] {
 .android-shell .conversation .android-composer > button[type=submit] {
     color: #17679c;
 }
+.android-shell dialog.conversation[open] {
+    position: fixed; inset: auto; top: var(--chat-top, 0px); left: 0; margin: 0;
+    width: 100%; max-width: 100%; height: var(--chat-height, 100dvh); max-height: var(--chat-height, 100dvh);
+    box-sizing: border-box; border-radius: 0; border: 0; container-type: size;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+.android-shell dialog.conversation[open][data-chat-ime] { padding-bottom: 0; }
+.android-shell .conversation[data-chat-ime] .direct-message { margin-bottom: 0; }
+.android-shell .conversation .android-composer textarea {
+    max-height: clamp(48px, calc(var(--chat-height, 100dvh) * .34), 176px);
+}
+.android-shell .conversation .composer-more { display: none; }
+.android-shell .conversation .chat-composer-extras { display: grid; gap: 3px; }
+@container (max-height: 340px) {
+    .android-shell .conversation .direct-message { position: relative; margin-bottom: 0; }
+    .android-shell .conversation .direct-actions { display: none; }
+    .android-shell .conversation .direct-actions[data-expanded] {
+        display: flex; flex-wrap: wrap; position: absolute; z-index: 1; inset: auto 0 100%;
+        max-height: calc(var(--chat-height) * .32); overflow: auto; background: var(--panel);
+    }
+    .android-shell .conversation .android-composer > .composer-more { display: grid; place-items: center; }
+    .android-shell .conversation .chat-composer-extras {
+        max-height: clamp(0px, calc(var(--chat-height) - 156px), calc(var(--chat-height) * .23));
+        overflow: auto;
+    }
+    .android-shell .conversation .composer-picker { max-height: none; }
+}
 @media (max-width: 600px), (pointer: coarse) {
     dialog.conversation[open] {
         position: fixed; inset: auto; top: var(--chat-top, 0px); left: 0; margin: 0;

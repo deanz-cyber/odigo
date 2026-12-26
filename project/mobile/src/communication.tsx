@@ -1,10 +1,15 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import { errorText, isNative, type History, type Message, type Person, type Request } from './model';
 import { Avatar, Icon, Modal, PersonRow } from './visuals';
 import { CallHistoryEntry, ChatCalls, useCallHistory } from './chat-calls';
 
 const modes = [['Message', 'mail'], ['Link', 'link'], ['Chat', 'chat'], ['File', 'file']] as const;
+type ChatViewport = { ime: boolean; bottom: number };
+const chatViewport = registerPlugin<{
+    chatViewport(): Promise<ChatViewport>;
+    addListener(name: 'chatViewportChanged', listener: (value: ChatViewport) => void): Promise<PluginListenerHandle>;
+}>('OdigoInfo');
 type Mode = typeof modes[number][0];
 
 function webLink(value: string) {
@@ -189,6 +194,7 @@ function sizeChatField(field: HTMLTextAreaElement) {
 export function Conversation({ peer, owner, latest, api, close, compose, refresh, discover, details, sendWithEnter, onRead }: {
     peer: Person; owner: string; latest: number; api: Request; close: () => void; compose: () => void; refresh: () => void;
     discover: () => void; details: () => void; sendWithEnter: boolean; onRead: (peer: string) => void }) {
+    const android = Capacitor.getPlatform() === 'android';
     const [messages, setMessages] = useState<Message[]>([]);
     const [before, setBefore] = useState<number | null>(null);
     const [ready, setReady] = useState(false);
@@ -207,6 +213,8 @@ export function Conversation({ peer, owner, latest, api, close, compose, refresh
     const [selectedImage, setSelectedImage] = useState<File | null>(null);
     const [imagePreview, setImagePreview] = useState('');
     const list = useRef<HTMLDivElement>(null);
+    const pinned = useRef(true);
+    const [actionsOpen, setActionsOpen] = useState(false);
     const swipeStart = useRef<{ id: number; x: number; y: number } | null>(null);
     const enterSends = sendWithEnter && (isNative || !window.matchMedia('(pointer: coarse)').matches);
     const newest = messages.at(-1)?.id;
@@ -237,7 +245,7 @@ export function Conversation({ peer, owner, latest, api, close, compose, refresh
     useEffect(() => { if (list.current) list.current.scrollTop = list.current.scrollHeight; }, [newest]);
     useLayoutEffect(() => {
         const history = list.current;
-        const nearBottom = history && history.scrollHeight - history.scrollTop - history.clientHeight < 80;
+        const nearBottom = android ? pinned.current : history && history.scrollHeight - history.scrollTop - history.clientHeight < 80;
         if (field.current) sizeChatField(field.current);
         if (history && nearBottom) history.scrollTop = history.scrollHeight;
     }, [draft]);
@@ -246,14 +254,37 @@ export function Conversation({ peer, owner, latest, api, close, compose, refresh
         if (!dialog) return;
         const viewport = window.visualViewport;
         let frame = 0;
+        let native: ChatViewport | undefined;
+        let listener: PluginListenerHandle | undefined;
+        let disposed = false;
+        let width = window.innerWidth;
+        let closedBottom = window.innerHeight;
+        const history = list.current;
+        const observer = android && history ? new ResizeObserver(() => {
+            if (pinned.current) history.scrollTop = history.scrollHeight;
+        }) : undefined;
+        if (history) observer?.observe(history);
         function resize() {
             cancelAnimationFrame(frame);
             frame = requestAnimationFrame(() => {
                 if (!dialog) return;
                 const history = list.current;
-                const nearBottom = history && history.scrollHeight - history.scrollTop - history.clientHeight < 80;
-                dialog.style.setProperty('--chat-height', (viewport?.height ?? window.innerHeight) + 'px');
-                dialog.style.setProperty('--chat-top', (viewport?.offsetTop ?? 0) + 'px');
+                const nearBottom = android ? pinned.current : history && history.scrollHeight - history.scrollTop - history.clientHeight < 80;
+                const top = viewport?.offsetTop ?? 0;
+                let height = viewport?.height ?? window.innerHeight;
+                if (android) {
+                    const focused = document.activeElement === field.current;
+                    if (width !== window.innerWidth) {
+                        width = window.innerWidth;
+                        closedBottom = window.innerHeight;
+                    }
+                    const ime = native?.ime ?? (focused && (height < window.innerHeight || top + height < closedBottom));
+                    if (!ime && !focused) closedBottom = window.innerHeight;
+                    if (native?.ime) height = Math.max(0, Math.min(height, native.bottom - top));
+                    dialog.toggleAttribute('data-chat-ime', ime);
+                }
+                dialog.style.setProperty('--chat-height', height + 'px');
+                dialog.style.setProperty('--chat-top', top + 'px');
                 if (field.current) sizeChatField(field.current);
                 if (history && nearBottom) history.scrollTop = history.scrollHeight;
             });
@@ -262,13 +293,33 @@ export function Conversation({ peer, owner, latest, api, close, compose, refresh
         viewport?.addEventListener('resize', resize);
         viewport?.addEventListener('scroll', resize);
         window.addEventListener('resize', resize);
+        if (android && Capacitor.isPluginAvailable('OdigoInfo')) {
+            let receivedEvent = false;
+            void chatViewport.addListener('chatViewportChanged', value => {
+                if (disposed) return;
+                receivedEvent = true;
+                native = value;
+                resize();
+            }).then(async handle => {
+                if (disposed) return handle.remove();
+                listener = handle;
+                const value = await chatViewport.chatViewport();
+                if (!disposed && !receivedEvent) {
+                    native = value;
+                    resize();
+                }
+            }).catch(() => { /* Older Android shells use VisualViewport. */ });
+        }
         return () => {
+            disposed = true;
+            void listener?.remove();
+            observer?.disconnect();
             cancelAnimationFrame(frame);
             viewport?.removeEventListener('resize', resize);
             viewport?.removeEventListener('scroll', resize);
             window.removeEventListener('resize', resize);
         };
-    }, []);
+    }, [android]);
     const inbound = messages.findLast(message => message.from === peer.id)?.id ?? 0;
     useEffect(() => {
         let active = true;
@@ -331,7 +382,6 @@ export function Conversation({ peer, owner, latest, api, close, compose, refresh
         input.focus();
         requestAnimationFrame(() => input.setSelectionRange(selectionStart + insertion.length, selectionStart + insertion.length));
     }
-    const android = Capacitor.getPlatform() === 'android';
     const { history: calls, read: readCall } = useCallHistory(api, peer.id, android);
     const [showEmoticons, setShowEmoticons] = useState(false);
     const emoticonButtons = (android ? androidEmoticons : emoticons).map(([token, symbol, title]) =>
@@ -363,6 +413,10 @@ export function Conversation({ peer, owner, latest, api, close, compose, refresh
         titleIcon={<span className="chat-title-avatar"><Avatar person={peer} size={30} /></span>}>
         <div className="dialog-body">
             <div className="message-history" ref={list}
+                onScroll={android ? event => {
+                    const history = event.currentTarget;
+                    pinned.current = history.scrollHeight - history.scrollTop - history.clientHeight < 80;
+                } : undefined}
                 onPointerDown={android ? event => {
                     swipeStart.current = null;
                     if (event.pointerType !== 'touch' || !event.isPrimary ||
@@ -391,6 +445,7 @@ export function Conversation({ peer, owner, latest, api, close, compose, refresh
                     void slide.finished.then(() => { if (dialog.open && dialog.isConnected) close(); }, () => {});
                 } : undefined}>
                 {before && <button className="metal-button" disabled={loading} onClick={older}>Earlier messages</button>}
+                {android && error && <p role="alert">{error}</p>}
                 {ready && messages.length === 0 && calls.length === 0 && <p>No messages yet.</p>}
                 {[
                     ...messages.map(message => ({ key: 'message-' + message.id, at: new Date(message.at).getTime(), message })),
@@ -402,9 +457,10 @@ export function Conversation({ peer, owner, latest, api, close, compose, refresh
                         <time dateTime={entry.message.at}>{new Intl.DateTimeFormat('en', { hour: '2-digit', minute: '2-digit' }).format(entry.at)}</time>
                     </div>)}
             </div>
-            {error && <p role="alert">{error}</p>}
+            {!android && error && <p role="alert">{error}</p>}
             <form className="direct-message" onSubmit={sendDirect}>
-                <div className="direct-actions">
+                <div className="direct-actions" id={android ? 'chat-actions' : undefined}
+                    data-expanded={android && actionsOpen ? '' : undefined}>
                     <button type="button" className="metal-button" onClick={discover} aria-label="Discover" title="Discover">
                         {android ? <Icon name="discover" size={20} /> : '‹ Discover'}
                     </button>
@@ -424,14 +480,17 @@ export function Conversation({ peer, owner, latest, api, close, compose, refresh
                     if (image?.type.startsWith('image/')) setSelectedImage(image);
                     event.currentTarget.value = '';
                 }} />}
-                {android && selectedImage && <div className="chat-image-preview">
-                    {imagePreview && <img src={imagePreview} alt={selectedImage.name} />}
-                    <button className="icon-button" type="button" aria-label="Remove image"
-                        onClick={() => setSelectedImage(null)}><Icon name="close" size={18} /></button>
-                    <span>Image preview only. Upload is not available.</span>
-                </div>}
-                {android && showEmoticons && <div className="composer-picker" role="group" aria-label="Emoticons">
-                    {emoticonButtons}
+                {android && (selectedImage || showEmoticons || sendError) && <div className="chat-composer-extras">
+                    {selectedImage && <div className="chat-image-preview">
+                        {imagePreview && <img src={imagePreview} alt={selectedImage.name} />}
+                        <button className="icon-button" type="button" aria-label="Remove image"
+                            onClick={() => setSelectedImage(null)}><Icon name="close" size={18} /></button>
+                        <span>Image preview only. Upload is not available.</span>
+                    </div>}
+                    {showEmoticons && <div className="composer-picker" role="group" aria-label="Emoticons">
+                        {emoticonButtons}
+                    </div>}
+                    {sendError && <p role="alert">{sendError}</p>}
                 </div>}
                 <div className="direct-input">
                     {android ? <div className="android-composer">
@@ -440,11 +499,14 @@ export function Conversation({ peer, owner, latest, api, close, compose, refresh
                             onClick={() => setShowEmoticons(open => !open)}>
                             <Icon name="smile" size={22} />
                         </button>
+                        <button className="metal-button composer-more" type="button" aria-label="Chat actions"
+                            aria-controls="chat-actions" aria-expanded={actionsOpen}
+                            onClick={() => setActionsOpen(open => !open)}>⋯</button>
                         {messageField}
                         {sendButton}
                     </div> : <>{messageField}{sendButton}</>}
                 </div>
-                {sendError && <p role="alert">{sendError}</p>}
+                {!android && sendError && <p role="alert">{sendError}</p>}
             </form>
         </div>
     </Modal>;
